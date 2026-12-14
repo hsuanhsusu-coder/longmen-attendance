@@ -95,6 +95,15 @@ const VENUES = {
   closed:  { id: "closed",  label: "停練", short: "停", color: "#6F6A5C", bg: "#E8E5DD", fee: 0 },
 };
 const VENUE_FEE = 50;
+// 場地顯示名稱可由主管理員自訂（存在 config.venueNames）。
+// 內部代號 yongyun 不變，所以點名與歷史資料都不受影響，只是畫面上與匯出的名稱跟著改。
+const DEFAULT_YONGYUN_LABEL = "永運";
+const applyVenueNames = (names) => {
+  const raw = typeof names?.yongyun === "string" ? names.yongyun.trim() : "";
+  const label = raw || DEFAULT_YONGYUN_LABEL;
+  VENUES.yongyun.label = label;
+  VENUES.yongyun.short = Array.from(label)[0] || "永";
+};
 // 場地切換時可選的場地（不含 closed，停練不能手動點選，只能由行事曆/系統設定）
 const SELECTABLE_VENUES = ["longmen", "yongyun"];
 
@@ -839,9 +848,10 @@ const VENUE_CALENDAR = {
 const getCalendarVenue = (dateStr, period) => {
   const entry = VENUE_CALENDAR[dateStr];
   if (entry && entry[period]) return entry[period];
-  // fallback：週六預設永運，平日預設龍門
-  const d = fromDateStr(dateStr);
-  return d.getDay() === 6 ? "yongyun" : "longmen";
+  // fallback：週日預設停練，週六預設永運，平日預設龍門
+  const dow = fromDateStr(dateStr).getDay();
+  if (dow === 0) return "closed";
+  return dow === 6 ? "yongyun" : "longmen";
 };
 // 取得某天該日的整日備註（如果行事曆有設定）
 const getCalendarNote = (dateStr) => {
@@ -879,22 +889,29 @@ const isMonthLocked = (attendance, monthStr) => {
   return !!attendance?.[`__lock_${monthStr}`];
 };
 
-const getDateInfo = (dateStr) => {
+// 該日是否已有點名資料（早或午任一場有人被點）
+const hasRollData = (attendance, dateStr) => {
+  const a = attendance?.[dateStr];
+  if (!a) return false;
+  const has = (o) => !!o && Object.keys(o).length > 0;
+  return has(a.am) || has(a.pm);
+};
+
+// attendance 可省略（只看行事曆預設）；有傳入時會一併參考「行事曆編輯」的手動設定
+const getDateInfo = (dateStr, attendance) => {
   const date = fromDateStr(dateStr);
   const dow = date.getDay();
   // 週一 ~ 週六 = dow 1-6 → dayIdx 0-5
   // 週日 = dow 0 → 借用週六的時段索引（amIdx=10, pmIdx=11）
-  // 週日預設「不訓練」(off=true)，但若行事曆/手動設定有指定場地，仍可訓練
   const isSun = dow === 0;
   const dayIdx = isSun ? 5 : dow - 1;
-  // 判斷週日是否「實質訓練」：行事曆有非 closed 的場地 OR 月曆編輯後設置場地
-  // 為了避免循環依賴（getVenue 需要 attendance），這裡只看 VENUE_CALENDAR
-  let off = isSun;
+  // 週日預設停練；只要早/午任一場地不是「停練」（行事曆預設或手動設定），
+  // 或當天已經有點名資料，就視為訓練日、開放點名。
+  let off = false;
   if (isSun) {
-    const calEntry = VENUE_CALENDAR[dateStr];
-    if (calEntry && (calEntry.am !== "closed" || calEntry.pm !== "closed")) {
-      off = false; // 週日有訓練（永運加練等）
-    }
+    off = getVenue(attendance, dateStr, "am") === "closed"
+       && getVenue(attendance, dateStr, "pm") === "closed"
+       && !hasRollData(attendance, dateStr);
   }
   return {
     off, dow,
@@ -907,12 +924,12 @@ const getDateInfo = (dateStr) => {
 };
 
 // Build month/training days dynamically based on Y/M
-const buildMonthDays = (Y, M) => {
+const buildMonthDays = (Y, M, attendance) => {
   const arr = [];
   const last = new Date(Y, M + 1, 0).getDate();
   for (let d = 1; d <= last; d++) {
     const ds = `${Y}-${pad(M + 1)}-${pad(d)}`;
-    arr.push({ d, dateStr: ds, info: getDateInfo(ds) });
+    arr.push({ d, dateStr: ds, info: getDateInfo(ds, attendance) });
   }
   return arr;
 };
@@ -1066,12 +1083,24 @@ function AttendanceApp({ user }) {
 
   // Derive current month from selectedDate (auto-rolls when month changes)
   const { Y, M } = monthFromDate(selectedDate);
-  const MONTH_DAYS = useMemo(() => buildMonthDays(Y, M), [Y, M]);
-  const TRAINING_DAYS = useMemo(() => MONTH_DAYS.filter(x => !x.info.off), [MONTH_DAYS]);
   const [period, setPeriod] = useState("am");
   const [attendance, setAttendanceLocal] = useState({});
   const [roster, setRosterLocal] = useState(DEFAULT_ROSTER);
   const [config, setConfigLocal] = useState({ admins: [] });
+  // 場地顯示名稱（主管理員可自訂）— 每次 render 先套用，下面的畫面才會用到新名稱
+  applyVenueNames(config.venueNames);
+  // 週日是否開放點名，取決於行事曆編輯與點名資料；只在這個「簽章」變動時才重算當月日期表
+  const sundaySig = (() => {
+    const last = new Date(Y, M + 1, 0).getDate();
+    let sig = "";
+    for (let d = 1; d <= last; d++) {
+      const ds = `${Y}-${pad(M + 1)}-${pad(d)}`;
+      if (fromDateStr(ds).getDay() === 0) sig += getDateInfo(ds, attendance).off ? "0" : "1";
+    }
+    return sig;
+  })();
+  const MONTH_DAYS = useMemo(() => buildMonthDays(Y, M, attendance), [Y, M, sundaySig]);
+  const TRAINING_DAYS = useMemo(() => MONTH_DAYS.filter(x => !x.info.off), [MONTH_DAYS]);
   const [configLoaded, setConfigLoaded] = useState(false);
   const [screenshotMode, setScreenshotMode] = useState(false);
   const [syncStatus, setSyncStatus] = useState("connecting"); // connecting / synced / saving / error
@@ -1406,9 +1435,9 @@ function AttendanceApp({ user }) {
         "補訓": bonus,
         "遲到": late,
         "出席率": `${rate}%`,
-        "永運早訓": yyAm,
-        "永運午訓": yyPm,
-        "永運總場": yyTotal,
+        [`${VENUES.yongyun.label}早訓`]: yyAm,
+        [`${VENUES.yongyun.label}午訓`]: yyPm,
+        [`${VENUES.yongyun.label}總場`]: yyTotal,
         "個練場次": soloTotal,
         "應收場次": yyPaid,
         "應收費用": yyFee > 0 ? yyFee : "",
@@ -1430,9 +1459,9 @@ function AttendanceApp({ user }) {
       "補訓": personData.reduce((a, r) => a + r["補訓"], 0),
       "遲到": personData.reduce((a, r) => a + r["遲到"], 0),
       "出席率": totalScheduled === 0 ? "0%" : `${Math.round(totalPresent / totalScheduled * 100)}%`,
-      "永運早訓": personData.reduce((a, r) => a + r["永運早訓"], 0),
-      "永運午訓": personData.reduce((a, r) => a + r["永運午訓"], 0),
-      "永運總場": personData.reduce((a, r) => a + r["永運總場"], 0),
+      [`${VENUES.yongyun.label}早訓`]: personData.reduce((a, r) => a + r[`${VENUES.yongyun.label}早訓`], 0),
+      [`${VENUES.yongyun.label}午訓`]: personData.reduce((a, r) => a + r[`${VENUES.yongyun.label}午訓`], 0),
+      [`${VENUES.yongyun.label}總場`]: personData.reduce((a, r) => a + r[`${VENUES.yongyun.label}總場`], 0),
       "個練場次": personData.reduce((a, r) => a + r["個練場次"], 0),
       "應收場次": personData.reduce((a, r) => a + r["應收場次"], 0),
       "應收費用": totalFee,
@@ -1500,12 +1529,12 @@ function AttendanceApp({ user }) {
           "遲到": lt,
           "出席率": sch === 0 ? "—" : `${Math.round(on / sch * 100)}%`,
           "個練": venue === "yongyun" ? soloCnt : "",
-          "永運費": fee > 0 ? fee : "",
+          [`${VENUES.yongyun.label}費`]: fee > 0 ? fee : "",
           "整日備註": dayData.notes || "",
         });
       });
     });
-    const sessionTotalFee = sessionData.reduce((a, r) => a + (r["永運費"] || 0), 0);
+    const sessionTotalFee = sessionData.reduce((a, r) => a + (r[`${VENUES.yongyun.label}費`] || 0), 0);
     sessionData.push({
       "日期": "",
       "星期": "",
@@ -1519,7 +1548,7 @@ function AttendanceApp({ user }) {
       "遲到": sessionData.reduce((a, r) => a + r["遲到"], 0),
       "出席率": "",
       "個練": sessionData.reduce((a, r) => a + (typeof r["個練"] === "number" ? r["個練"] : 0), 0),
-      "永運費": sessionTotalFee,
+      [`${VENUES.yongyun.label}費`]: sessionTotalFee,
       "整日備註": "",
     });
     const ws2 = XLSX.utils.json_to_sheet(sessionData);
@@ -1568,7 +1597,7 @@ function AttendanceApp({ user }) {
             "遲到": isLate ? "是" : "",
             "個練": isYy && isSolo ? "是" : "",
             "備註": note,
-            "永運費": fee,
+            [`${VENUES.yongyun.label}費`]: fee,
           });
         });
       });
@@ -1589,7 +1618,7 @@ function AttendanceApp({ user }) {
           "遲到": "",
           "個練": "",
           "備註": dayData.notes,
-          "永運費": "",
+          [`${VENUES.yongyun.label}費`]: "",
         });
       }
     });
@@ -2071,7 +2100,7 @@ function DatePicker({ selectedDate, onPick, attendance }) {
         {cells.map((c, i) => {
           if (c.blank) return <div key={i} />;
           const ds = `${Y}-${pad(M + 1)}-${pad(c.d)}`;
-          const info = getDateInfo(ds);
+          const info = getDateInfo(ds, attendance);
           const isOff = info.off;
           const isSelected = ds === selectedDate;
           const isToday = ds === todayStr;
@@ -2105,7 +2134,7 @@ function DatePicker({ selectedDate, onPick, attendance }) {
               {isYongyun && !isAllClosed && !isSelected && (
                 <span className="absolute top-0.5 right-0.5 text-[8px] font-bold leading-none"
                       style={{ color: VENUES.yongyun.color }}>
-                  永
+                  {VENUES.yongyun.short}
                 </span>
               )}
               {isAllClosed && !isSelected && (
@@ -2140,9 +2169,9 @@ function DatePicker({ selectedDate, onPick, attendance }) {
         <span className="flex items-center gap-1">
           <span className="w-2.5 h-2.5 rounded-sm flex items-center justify-center text-[7px] font-bold"
                 style={{ background: VENUES.yongyun.bg, color: VENUES.yongyun.color }}>
-            永
+            {VENUES.yongyun.short}
           </span>
-          永運
+          {VENUES.yongyun.label}
         </span>
         <span className="flex items-center gap-1">
           <span className="w-2.5 h-2.5 rounded-sm flex items-center justify-center text-[7px] font-bold"
@@ -2249,7 +2278,7 @@ function MiniCalendar({ selectedDate, onPick, attendance }) {
         {cells.map((c, i) => {
           if (c.blank) return <div key={i} />;
           const ds = `${Y}-${pad(M + 1)}-${pad(c.d)}`;
-          const info = getDateInfo(ds);
+          const info = getDateInfo(ds, attendance);
           const isOff = info.off;
           const isSelected = ds === selectedDate;
           const isToday = ds === todayStr;
@@ -2284,7 +2313,7 @@ function MiniCalendar({ selectedDate, onPick, attendance }) {
               {isYongyun && !isAllClosed && !isSelected && (
                 <span className="absolute top-0.5 right-0.5 text-[8px] font-bold leading-none"
                       style={{ color: VENUES.yongyun.color }}>
-                  永
+                  {VENUES.yongyun.short}
                 </span>
               )}
               {isAllClosed && !isSelected && (
@@ -2317,9 +2346,9 @@ function MiniCalendar({ selectedDate, onPick, attendance }) {
         <span className="flex items-center gap-1">
           <span className="w-2.5 h-2.5 rounded-sm flex items-center justify-center text-[7px] font-bold"
                 style={{ background: VENUES.yongyun.bg, color: VENUES.yongyun.color }}>
-            永
+            {VENUES.yongyun.short}
           </span>
-          永運
+          {VENUES.yongyun.label}
         </span>
         <span className="flex items-center gap-1">
           <span className="w-2.5 h-2.5 rounded-sm flex items-center justify-center text-[7px] font-bold"
@@ -2347,7 +2376,7 @@ function RollCallView({ selectedDate, setSelectedDate, period, setPeriod, attend
     const ni = (idx + delta + TRAINING_DAYS.length) % TRAINING_DAYS.length;
     setSelectedDate(TRAINING_DAYS[ni].dateStr);
   };
-  const dateInfo = getDateInfo(selectedDate);
+  const dateInfo = getDateInfo(selectedDate, attendance);
   const sessionIdx = period === "am" ? dateInfo.amIdx : dateInfo.pmIdx;
   const periodLabel = period === "am" ? "早訓" : "午訓";
   const fullLabel = `${dateInfo.dayLabel}${periodLabel}`;
@@ -2783,7 +2812,7 @@ function RollCallView({ selectedDate, setSelectedDate, period, setPeriod, attend
             {currentVenue === "yongyun" && (
               <span className="ml-auto text-[11px] font-bold"
                     style={{ color: VENUES.yongyun.color }}>
-                永運 +${VENUE_FEE}/人/次
+                {VENUES.yongyun.label} +${VENUE_FEE}/人/次
               </span>
             )}
           </div>
@@ -3114,7 +3143,7 @@ function CallRow({ m, mark, markLate, markSolo, setPersonNote, isYongyun, isAdmi
             {isYongyun && m.dayHasSolo && (
               <span className="text-[10px] sm:text-xs px-1.5 py-0.5 rounded font-bold"
                     style={{ background: "#7C4DBC", color: "#fff" }}
-                    title="當日已勾選個練，整天永運免費">
+                    title={`當日已勾選個練，整天${VENUES.yongyun.label}免費`}>
                 ⭐ 個練（免費）
               </span>
             )}
@@ -3197,7 +3226,7 @@ function CallRow({ m, mark, markLate, markSolo, setPersonNote, isYongyun, isAdmi
                       color: m.solo ? "#fff" : "#7C4DBC",
                       border: `1.5px solid #7C4DBC`,
                     }}
-                    title="勾選後當日永運免費">
+                    title={`勾選後當日${VENUES.yongyun.label}免費`}>
               <span style={{ fontSize: 11 }}>{m.solo ? "✓" : "○"}</span>
               個練 ⭐
             </button>
@@ -3319,7 +3348,7 @@ function DailyView({ selectedDate, setSelectedDate, attendance, setTab, setPerio
     const ni = (idx + delta + TRAINING_DAYS.length) % TRAINING_DAYS.length;
     setSelectedDate(TRAINING_DAYS[ni].dateStr);
   };
-  const dateInfo = getDateInfo(selectedDate);
+  const dateInfo = getDateInfo(selectedDate, attendance);
   const amAtt = attendance[selectedDate]?.am || {};
   const pmAtt = attendance[selectedDate]?.pm || {};
 
@@ -4058,7 +4087,7 @@ function RangeStatsSection({ currentRoster, deletedPersons, attendance, Y, M }) 
     const cur = new Date(s);
     while (cur <= e) {
       const ds = toDateStr(cur);
-      const info = getDateInfo(ds);
+      const info = getDateInfo(ds, attendance);
       if (!info.off) {
         const { Y: dy, M: dm } = monthFromDate(ds);
         const ck = dy + "-" + dm;
@@ -4382,7 +4411,7 @@ function SessionStatsSection({ currentRoster, deletedPersons, attendance, Y, M, 
     const cur = new Date(s);
     while (cur <= e) {
       const ds = toDateStr(cur);
-      const info = getDateInfo(ds);
+      const info = getDateInfo(ds, attendance);
       if (!info.off) {
         const { Y: dy, M: dm } = monthFromDate(ds);
         const ck = dy + "-" + dm;
@@ -4842,8 +4871,8 @@ function YongyunFeeSection({ Y, M, yyStats, personStats, TRAINING_DAYS, attendan
     const ws = XLSX.utils.json_to_sheet(list, { origin: "A6" });
     const headerColCount = 5 + yySessions.length + 2; // 5 基本 + N 場次 + 2 合計
     XLSX.utils.sheet_add_aoa(ws, [
-      [`${Y} 年 ${M + 1} 月 永運費用統計（應收）`],
-      [`本月永運場次：早訓 ${yyStats.yyAmSessions} 場 + 午訓 ${yyStats.yyPmSessions} 場 = 共 ${yyStats.yyAmSessions + yyStats.yyPmSessions} 場`],
+      [`${Y} 年 ${M + 1} 月 ${VENUES.yongyun.label}費用統計（應收）`],
+      [`本月${VENUES.yongyun.label}場次：早訓 ${yyStats.yyAmSessions} 場 + 午訓 ${yyStats.yyPmSessions} 場 = 共 ${yyStats.yyAmSessions + yyStats.yyPmSessions} 場`],
       [`每場次費用：$${VENUE_FEE} / 人 / 次　·　個練免費（當日任一場勾個練 → 整天免費）`],
       [`應收人數：${yyStats.paidPeople} 人 · 應收人次：${yyStats.totalAttendees} · 應收費用：$${yyStats.totalFee}`],
       [],
@@ -4869,9 +4898,9 @@ function YongyunFeeSection({ Y, M, yyStats, personStats, TRAINING_DAYS, attendan
         "座號": s.num,
         "姓名": s.name,
         "年級": GRADE_NAMES[s.grade],
-        "永運早訓": s.yyAm,
-        "永運午訓": s.yyPm,
-        "永運總場": s.yyTotal,
+        [`${VENUES.yongyun.label}早訓`]: s.yyAm,
+        [`${VENUES.yongyun.label}午訓`]: s.yyPm,
+        [`${VENUES.yongyun.label}總場`]: s.yyTotal,
         "個練早訓": s.soloAm,
         "個練午訓": s.soloPm,
         "個練總場": s.soloTotal,
@@ -4883,9 +4912,9 @@ function YongyunFeeSection({ Y, M, yyStats, personStats, TRAINING_DAYS, attendan
         "座號": "",
         "姓名": "─ 合計 ─",
         "年級": "",
-        "永運早訓": list2.reduce((a, r) => a + r["永運早訓"], 0),
-        "永運午訓": list2.reduce((a, r) => a + r["永運午訓"], 0),
-        "永運總場": list2.reduce((a, r) => a + r["永運總場"], 0),
+        [`${VENUES.yongyun.label}早訓`]: list2.reduce((a, r) => a + r[`${VENUES.yongyun.label}早訓`], 0),
+        [`${VENUES.yongyun.label}午訓`]: list2.reduce((a, r) => a + r[`${VENUES.yongyun.label}午訓`], 0),
+        [`${VENUES.yongyun.label}總場`]: list2.reduce((a, r) => a + r[`${VENUES.yongyun.label}總場`], 0),
         "個練早訓": list2.reduce((a, r) => a + r["個練早訓"], 0),
         "個練午訓": list2.reduce((a, r) => a + r["個練午訓"], 0),
         "個練總場": list2.reduce((a, r) => a + r["個練總場"], 0),
@@ -4893,9 +4922,9 @@ function YongyunFeeSection({ Y, M, yyStats, personStats, TRAINING_DAYS, attendan
       });
       const ws2 = XLSX.utils.json_to_sheet(list2, { origin: "A5" });
       XLSX.utils.sheet_add_aoa(ws2, [
-        [`${Y} 年 ${M + 1} 月 個練名單（自費，不計入永運費）`],
+        [`${Y} 年 ${M + 1} 月 個練名單（自費，不計入${VENUES.yongyun.label}費）`],
         [`個練人數：${yyStats.soloPeople} 人 · 個練人次：${yyStats.soloAttendees}`],
-        [`規則：當日任一場勾「個練」→ 整天永運免費`],
+        [`規則：當日任一場勾「個練」→ 整天${VENUES.yongyun.label}免費`],
         [],
       ], { origin: "A1" });
       ws2["!cols"] = [
@@ -4910,7 +4939,7 @@ function YongyunFeeSection({ Y, M, yyStats, personStats, TRAINING_DAYS, attendan
       XLSX.utils.book_append_sheet(wb, ws2, "個練名單");
     }
 
-    XLSX.writeFile(wb, `永運費用_${Y}年${M + 1}月.xlsx`);
+    XLSX.writeFile(wb, `${VENUES.yongyun.label}費用_${Y}年${M + 1}月.xlsx`);
   };
 
   if (yyStats.yyAmSessions === 0 && yyStats.yyPmSessions === 0) {
@@ -4919,7 +4948,7 @@ function YongyunFeeSection({ Y, M, yyStats, personStats, TRAINING_DAYS, attendan
                style={{ background: VENUES.yongyun.bg, borderColor: VENUES.yongyun.color, opacity: 0.85 }}>
         <div className="flex items-center gap-2 text-sm" style={{ color: VENUES.yongyun.color }}>
           <span>📍</span>
-          <span className="font-medium">{Y} 年 {M + 1} 月本月尚無永運場次</span>
+          <span className="font-medium">{Y} 年 {M + 1} 月本月尚無{VENUES.yongyun.label}場次</span>
         </div>
       </section>
     );
@@ -4931,7 +4960,7 @@ function YongyunFeeSection({ Y, M, yyStats, personStats, TRAINING_DAYS, attendan
       <div className="p-3 sm:p-4 flex items-center justify-between flex-wrap gap-2">
         <div>
           <div className="text-[10px] tk-l mb-1" style={{ color: VENUES.yongyun.color, opacity: 0.7 }}>
-            YONGYUN FEE · 永運費用統計
+            YONGYUN FEE · {VENUES.yongyun.label}費用統計
           </div>
           <div className="display-cn text-lg sm:text-xl font-bold flex items-center gap-2"
                style={{ color: VENUES.yongyun.color }}>
@@ -5122,15 +5151,15 @@ function YongyunFeeSection({ Y, M, yyStats, personStats, TRAINING_DAYS, attendan
               <div className="px-3 sm:px-4 py-2 mt-2 text-[10px] tk-l flex items-center gap-2"
                    style={{ background: "rgba(124, 77, 188, 0.12)", color: "#7C4DBC", fontWeight: 700 }}>
                 <span>⭐</span>
-                <span>個練名單（自費，不計入永運費）</span>
+                <span>個練名單（自費，不計入{VENUES.yongyun.label}費）</span>
               </div>
               <div className="grid items-center gap-2 px-3 sm:px-4 py-2 text-[10px] tk-l"
                    style={{ background: "#7C4DBC", color: "#fff",
                             gridTemplateColumns: "32px 1fr 50px 50px 60px 70px" }}>
                 <span>序號</span>
                 <span>姓名</span>
-                <span className="text-center">永早</span>
-                <span className="text-center">永午</span>
+                <span className="text-center">{VENUES.yongyun.short}早</span>
+                <span className="text-center">{VENUES.yongyun.short}午</span>
                 <span className="text-center">個練數</span>
                 <span className="text-right">費用</span>
               </div>
@@ -5339,7 +5368,7 @@ function ScreenshotView({ selectedDate, attendance, onExit, onPrevDay, onNextDay
   const [sharing, setSharing] = useState(false);
   const [shareHint, setShareHint] = useState("");
   const [shareSuccess, setShareSuccess] = useState(false);  // 分享成功 → 顯示打開 LINE 按鈕
-  const dateInfo = getDateInfo(selectedDate);
+  const dateInfo = getDateInfo(selectedDate, attendance);
   const amAtt = attendance[selectedDate]?.am || {};
   const pmAtt = attendance[selectedDate]?.pm || {};
   const amLate = attendance[selectedDate]?.am_late || {};
@@ -5826,7 +5855,7 @@ function ScreenshotView({ selectedDate, attendance, onExit, onPrevDay, onNextDay
                 display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap",
               }}>
                 <span>💰</span>
-                <span>本日永運：</span>
+                <span>本日{VENUES.yongyun.label}：</span>
                 {amVenue === "yongyun" && <span>早 {amPaid} 人</span>}
                 {amVenue === "yongyun" && pmVenue === "yongyun" && <span style={{ color: "#8B8275" }}>·</span>}
                 {pmVenue === "yongyun" && <span>午 {pmPaid} 人</span>}
@@ -5913,7 +5942,7 @@ function ScreenshotView({ selectedDate, attendance, onExit, onPrevDay, onNextDay
               fontSize: 10, color: "#7C4DBC", fontWeight: 600,
               lineHeight: 1.4,
             }}>
-              <span style={{ letterSpacing: "0.1em", marginRight: 4 }}>⭐ 個練（自費，不計入永運費）：</span>
+              <span style={{ letterSpacing: "0.1em", marginRight: 4 }}>⭐ 個練（自費，不計入{VENUES.yongyun.label}費）：</span>
               {soloees.map((r, i) => (
                 <span key={r.seq}>
                   {i > 0 && "、"}
@@ -6808,6 +6837,11 @@ function ManagementView({ user, config, setConfig, isOwner, isAdmin, noAdminsYet
                                  user={user} logAction={logAction} />
       )}
 
+      {/* 場地名稱（主管理員） */}
+      {isOwner && (
+        <VenueNameSection config={config} setConfig={setConfig} logAction={logAction} />
+      )}
+
       {/* Admin section */}
       <AdminListSection user={user} config={config} setConfig={setConfig}
                          isOwner={isOwner} logAction={logAction} />
@@ -6956,6 +6990,65 @@ function ManagementView({ user, config, setConfig, isOwner, isAdmin, noAdminsYet
 }
 
 // ============ ADMIN BOOTSTRAP / READ-ONLY / ADMIN MGMT ============
+// ============ 場地名稱設定（主管理員） ============
+function VenueNameSection({ config, setConfig, logAction }) {
+  const current = VENUES.yongyun.label;
+  const [val, setVal] = useState(current);
+  const [saved, setSaved] = useState(false);
+  useEffect(() => { setVal(VENUES.yongyun.label); }, [config?.venueNames?.yongyun]);
+  const trimmed = val.trim();
+  const dirty = trimmed.length > 0 && trimmed !== current;
+  const save = () => {
+    if (!dirty) return;
+    const before = current;
+    setConfig(prev => ({ ...prev, venueNames: { ...(prev.venueNames || {}), yongyun: trimmed } }));
+    logAction("rename_venue", {
+      target: "config/venueNames/yongyun",
+      targetLabel: `場地名稱：${before} → ${trimmed}`,
+      before: { name: before },
+      after: { name: trimmed },
+    });
+    setSaved(true);
+    setTimeout(() => setSaved(false), 2500);
+  };
+  return (
+    <section className="rounded-2xl p-4 sm:p-5 border-2"
+             style={{ background: "var(--panel)", borderColor: VENUES.yongyun.color }}>
+      <div className="text-[10px] sm:text-xs tk-x mb-1" style={{ color: "var(--mute)" }}>
+        VENUE NAME · 場地名稱
+      </div>
+      <div className="text-sm mb-3" style={{ color: "var(--ink-2)" }}>
+        週六／加練用的第二個場地（目前顯示為「<b>{current}</b>」）。改名後，點名、統計、匯出的畫面都會一起換；
+        過去的點名紀錄不受影響，但歷史月份也會顯示新名稱。
+      </div>
+      <div className="flex items-center gap-2 flex-wrap mb-2">
+        <input type="text" value={val} maxLength={8}
+               onChange={e => setVal(e.target.value)}
+               placeholder="例如：師大 / 松運"
+               className="px-3 py-2 rounded-md text-sm"
+               style={{ border: "1px solid var(--line-strong)", background: "var(--panel-2)", color: "var(--ink)", width: 160 }} />
+        <button onClick={save} disabled={!dirty}
+                className="btn-tactile px-4 py-2 rounded-lg text-sm font-medium"
+                style={{ background: dirty ? "var(--green)" : "var(--line)", color: dirty ? "#fff" : "var(--mute)",
+                         cursor: dirty ? "pointer" : "not-allowed" }}>
+          儲存
+        </button>
+        {saved && <span className="text-xs" style={{ color: "var(--green)" }}>✓ 已儲存</span>}
+      </div>
+      <div className="flex items-center gap-1.5 flex-wrap text-[11px]" style={{ color: "var(--mute)" }}>
+        快速填入：
+        {["永運", "師大", "松運"].map(n => (
+          <button key={n} onClick={() => setVal(n)}
+                  className="btn-tactile px-2.5 py-1 rounded-md border"
+                  style={{ borderColor: "var(--line-strong)", color: "var(--ink-2)", background: "var(--panel-2)" }}>
+            {n}
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function BootstrapAdminPrompt({ user, setConfig, logAction }) {
   const [confirming, setConfirming] = useState(false);
   const handleSetOwner = () => {
@@ -8121,7 +8214,7 @@ function EditScheduleModal({ person, onSave, onCancel }) {
                    background: di % 2 === 0 ? "var(--panel)" : "var(--panel-2)",
                  }}>
               <div className="px-2 py-2 text-sm font-medium" style={{ color: "var(--ink)" }}>
-                {d}{di === 5 ? <span className="text-[10px]" style={{ color: "var(--mute)" }}> (永運)</span> : null}
+                {d}{di === 5 ? <span className="text-[10px]" style={{ color: "var(--mute)" }}> ({VENUES.yongyun.label})</span> : null}
               </div>
               <SchToggle on={am} onClick={() => toggle(di * 2)} />
               <SchToggle on={pm} onClick={() => toggle(di * 2 + 1)} />
@@ -8687,7 +8780,7 @@ function SettingsView({ user, attendance, setAttendance, roster, setRoster, logA
             <div className="text-[10px]" style={{ color: "var(--mute)" }}>天</div>
           </div>
           <div>
-            <div className="text-[10px] tk-l" style={{ color: VENUES.yongyun.color }}>永運場次</div>
+            <div className="text-[10px] tk-l" style={{ color: VENUES.yongyun.color }}>{VENUES.yongyun.label}場次</div>
             <div className="num text-2xl font-bold" style={{ color: VENUES.yongyun.color }}>
               {calStats.yyAm + calStats.yyPm}
             </div>
@@ -8958,9 +9051,9 @@ function SettingsView({ user, attendance, setAttendance, roster, setRoster, logA
           系統資訊
         </h3>
         <div className="text-xs space-y-1.5" style={{ color: "var(--ink-2)" }}>
-          <div>📍 場地預設邏輯：手動設定 → Excel 行事曆 → 週六永運 / 平日龍門</div>
-          <div>💰 永運費用：每人每場次 ${VENUE_FEE}（個練免費）</div>
-          <div>⭐ 個練規則：永運場次當日勾選任一場 → 整天免費</div>
+          <div>📍 場地預設邏輯：手動設定 → Excel 行事曆 → 週六{VENUES.yongyun.label} / 週日停練 / 平日龍門</div>
+          <div>💰 {VENUES.yongyun.label}費用：每人每場次 ${VENUE_FEE}（個練免費）</div>
+          <div>⭐ 個練規則：{VENUES.yongyun.label}場次當日勾選任一場 → 整天免費</div>
           <div>🔒 編輯期限：點名後 24 小時可修改（主管理員不受限）</div>
         </div>
       </section>
@@ -11312,7 +11405,7 @@ function CalendarEditorView({ attendance, setAttendance, logAction, isOwner, isA
           </span>
           <span className="flex items-center gap-1">
             <span className="w-3 h-3 rounded-sm" style={{ background: VENUES.yongyun.bg, border: `0.5px solid ${VENUES.yongyun.color}` }} />
-            永運
+            {VENUES.yongyun.label}
           </span>
           <span className="flex items-center gap-1">
             <span className="w-3 h-3 rounded-sm" style={{ background: VENUES.closed.bg, border: `0.5px solid ${VENUES.closed.color}` }} />
@@ -11342,7 +11435,7 @@ function CalendarEditorView({ attendance, setAttendance, logAction, isOwner, isA
           {cells.map((c, i) => {
             if (c.blank) return <div key={i} />;
             const dateStr = `${Y}-${pad(M + 1)}-${pad(c.d)}`;
-            const dateInfo = getDateInfo(dateStr);
+            const dateInfo = getDateInfo(dateStr, attendance);
             const isSun = dateInfo.isSun;
             // 判斷此日是否「實際無訓練」（沒設場地 + 沒備註 + 沒點名 + Excel 沒設定）
             const dayData = attendance[dateStr];
@@ -11444,7 +11537,7 @@ function CalendarEditorView({ attendance, setAttendance, logAction, isOwner, isA
               <div>
                 <div className="text-[10px] tk-l" style={{ color: "var(--mute)" }}>編輯行事曆</div>
                 <div className="display-cn text-lg sm:text-xl font-bold" style={{ color: "var(--ink)" }}>
-                  {editingDate.split("-").join(" / ")} {getDateInfo(editingDate).dayLabel}
+                  {editingDate.split("-").join(" / ")} {getDateInfo(editingDate, attendance).dayLabel}
                 </div>
               </div>
               <button onClick={closeEdit}
@@ -11466,12 +11559,12 @@ function CalendarEditorView({ attendance, setAttendance, logAction, isOwner, isA
             )}
 
             {/* 週日新增訓練提示 */}
-            {getDateInfo(editingDate).isSun && !hasAttendanceData(editingDate) && (
+            {getDateInfo(editingDate, attendance).isSun && !hasAttendanceData(editingDate) && (
               <div className="mb-3 px-3 py-2 rounded-lg border flex items-start gap-2"
                    style={{ background: VENUES.yongyun.bg, borderColor: VENUES.yongyun.color }}>
                 <span style={{ color: VENUES.yongyun.color, fontWeight: 700, marginTop: 1 }}>+</span>
                 <div className="text-[11px]" style={{ color: VENUES.yongyun.color }}>
-                  這是週日。預設沒有訓練，但你可以加練。例：選「整天永運」+ 備註「比賽前加練」
+                  這是週日，預設停練。選好場地並儲存後，這天就會開放點名。例：選「整天{VENUES.yongyun.label}」+ 備註「比賽前加練」
                 </div>
               </div>
             )}
@@ -11496,7 +11589,7 @@ function CalendarEditorView({ attendance, setAttendance, logAction, isOwner, isA
                           borderColor: VENUES.yongyun.color,
                           color: VENUES.yongyun.color,
                         }}>
-                  整天永運
+                  整天{VENUES.yongyun.label}
                 </button>
                 <button onClick={setAsClosed}
                         className="btn-tactile py-1.5 rounded-md text-xs font-medium border"
