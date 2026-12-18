@@ -3374,7 +3374,7 @@ function CallRow({ m, mark, markLate, markSolo, setPersonNote, isYongyun, isAdmi
                     color: m.adj === "add" ? "#fff" : m.adj === "leave" ? "#5C4810" : m.scheduled ? "#fff" : "var(--mute)",
                     border: `1px ${m.adj === "leave" ? "dashed" : "solid"} ${m.adj === "add" ? "var(--blue)" : m.adj === "leave" ? "var(--amber)" : m.scheduled ? "var(--green)" : "var(--line-strong)"}`,
                   }}>
-              {m.adj === "add" ? "＋ 臨時出席（家長）" : m.adj === "leave" ? "○ 臨時請假（家長）" : m.scheduled ? "● 表定出席" : "○ 表定不出席"}
+              {m.adj === "add" ? "＋ 臨時出席" : m.adj === "leave" ? "○ 臨時請假" : m.scheduled ? "● 表定出席" : "○ 表定不出席"}
             </span>
             {actualLabel && (
               <span className="text-[10px] sm:text-xs px-1.5 py-0.5 rounded font-medium"
@@ -4004,6 +4004,8 @@ function MonthlyView({ attendance, setSelectedDate, setTab, Y, M, TRAINING_DAYS,
     [currentRoster, deletedPersons, Y, M]
   );
   const graduatedCount = roster.length - currentRoster.length;
+  const vacs = useMemo(() => getVacations(config), [config?.vacations]);
+  const vacSig = JSON.stringify(vacs);
   const personStats = useMemo(() => roster.map(p => {
     let scheduled = 0, present = 0, absent = 0, bonus = 0, pending = 0, late = 0;
     let yyAm = 0, yyPm = 0; // 永運場次出席（早/午）
@@ -4074,18 +4076,28 @@ function MonthlyView({ attendance, setSelectedDate, setTab, Y, M, TRAINING_DAYS,
       })();
       return { day, am, pm };
     });
-    const rate = scheduled === 0 ? 0 : present / scheduled;
+    // 出席率：寒暑假的日子不計入（表定／實到次數與外練費用仍照實計算）
+    let rSch = 0, rPres = 0, rAbs = 0;
+    matrix.forEach(({ day, am, pm }) => {
+      if (inVacation(day.dateStr, vacs)) return;
+      [am, pm].forEach(c => {
+        if (c === "on_time" || c === "no_show" || c === "pending") rSch++;
+        if (c === "on_time") rPres++;
+        if (c === "no_show") rAbs++;
+      });
+    });
+    const rate = rSch === 0 ? 0 : rPres / rSch;
     const yyTotal = yyAm + yyPm;
     const yyPaid = yyAmPaid + yyPmPaid;
     const soloTotal = soloAm + soloPm;
     const yyFee = yyPaid * VENUE_FEE;
     return {
-      ...p, scheduled, present, absent, bonus, pending, late, rate, matrix,
+      ...p, scheduled, present, absent, bonus, pending, late, rate, rSch, rPres, rAbs, matrix,
       yyAm, yyPm, yyTotal, yyFee,
       soloAm, soloPm, soloTotal,
       yyAmPaid, yyPmPaid, yyPaid,
     };
-  }), [attendance, roster, TRAINING_DAYS]);
+  }), [attendance, roster, TRAINING_DAYS, vacSig]);
 
   // 永運場次統計（共幾次永運訓練、總費用）
   const yyStats = useMemo(() => {
@@ -4108,16 +4120,20 @@ function MonthlyView({ attendance, setSelectedDate, setTab, Y, M, TRAINING_DAYS,
     absent: acc.absent + s.absent,
     bonus: acc.bonus + s.bonus,
     pending: acc.pending + s.pending,
-  }), { scheduled: 0, present: 0, absent: 0, bonus: 0, pending: 0 });
-  const teamRate = team.scheduled === 0 ? 0 : Math.round(team.present / team.scheduled * 100);
+    rSch: acc.rSch + s.rSch,
+    rPres: acc.rPres + s.rPres,
+  }), { scheduled: 0, present: 0, absent: 0, bonus: 0, pending: 0, rSch: 0, rPres: 0 });
+  const teamRate = team.rSch === 0 ? 0 : Math.round(team.rPres / team.rSch * 100);
+  const vacDaysInMonth = TRAINING_DAYS.filter(d => inVacation(d.dateStr, vacs)).length;
 
   const sortedByRate = [...personStats]
-    .filter(s => s.scheduled > 0 && (s.present + s.absent) > 0)
-    .sort((a, b) => b.rate - a.rate || b.present - a.present);
+    .filter(s => s.rSch > 0 && (s.rPres + s.rAbs) > 0)
+    .sort((a, b) => b.rate - a.rate || b.rPres - a.rPres);
   const topRate = sortedByRate.slice(0, 5);
   const mostAbsent = [...personStats].filter(s => s.absent > 0).sort((a, b) => b.absent - a.absent).slice(0, 5);
 
   const [sortBy, setSortBy] = useState("seq");
+  const [showPersons, setShowPersons] = useState(false);
   const sortedRoster = useMemo(() => {
     const arr = [...personStats];
     if (sortBy === "rate") arr.sort((a, b) => b.rate - a.rate);
@@ -4182,8 +4198,11 @@ function MonthlyView({ attendance, setSelectedDate, setTab, Y, M, TRAINING_DAYS,
           <div className="text-right">
             <div className="text-[10px] tk-x" style={{ color: "rgba(255,252,246,0.6)" }}>TEAM RATE</div>
             <div className="num text-5xl sm:text-7xl font-bold" style={{ color: "var(--green-2)" }}>
-              {teamRate}<span className="text-2xl sm:text-3xl opacity-70">%</span>
+              {team.rSch === 0 ? "—" : teamRate}{team.rSch === 0 ? null : <span className="text-2xl sm:text-3xl opacity-70">%</span>}
             </div>
+            {vacDaysInMonth > 0 && (
+              <div className="text-[10px] mt-0.5" style={{ color: "rgba(255,252,246,0.6)" }}>寒暑假 {vacDaysInMonth} 天不計入</div>
+            )}
           </div>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 mt-3 pt-3 border-t"
@@ -4206,7 +4225,7 @@ function MonthlyView({ attendance, setSelectedDate, setTab, Y, M, TRAINING_DAYS,
         <RankPanel title="出席率排行" Ic={Trophy} color="var(--green)" bg="var(--green-bg)"
                    list={topRate}
                    renderValue={(s) => `${Math.round(s.rate * 100)}%`}
-                   renderSub={(s) => `${s.present}／${s.scheduled}`}
+                   renderSub={(s) => `${s.rPres}／${s.rSch}`}
                    emptyText="尚無資料" />
         <RankPanel title="缺席提醒" Ic={AlertCircle} color="var(--red)" bg="var(--red-bg)"
                    list={mostAbsent}
@@ -4225,6 +4244,32 @@ function MonthlyView({ attendance, setSelectedDate, setTab, Y, M, TRAINING_DAYS,
         isAdmin={isAdmin}
       />
 
+      {/* 學期出席次數：每人出席 / 可練習總次數，對照每週最低 3 次 */}
+      <SemesterPracticeSection currentRoster={currentRoster} deletedPersons={deletedPersons}
+                               attendance={attendance} config={config} setConfig={setConfig}
+                               isOwner={isOwner} logAction={logAction} />
+
+      {/* 日期區間統計（每天表定/實到人數） */}
+      <RangeStatsSection currentRoster={currentRoster} deletedPersons={deletedPersons}
+                         attendance={attendance} Y={Y} M={M} />
+
+      {/* 場次統計：星期×早午訓 平均、週/月趨勢、未點名提醒（僅管理員） */}
+      {isAdmin && (
+        <SessionStatsSection currentRoster={currentRoster} deletedPersons={deletedPersons}
+                             attendance={attendance} Y={Y} M={M}
+                             setSelectedDate={setSelectedDate} setTab={setTab} />
+      )}
+      {/* 個人出席明細（預設收起，放在最下面） */}
+      <section className="rounded-2xl border-2 overflow-hidden" style={{ background: "var(--panel)", borderColor: "var(--line)" }}>
+        <button onClick={() => setShowPersons(!showPersons)} className="w-full flex items-center justify-between px-4 py-3 text-left">
+          <div className="flex items-center gap-2">
+            <span className="display-cn text-base" style={{ color: "var(--ink)" }}>👥 個人出席明細</span>
+            <span className="text-[10px]" style={{ color: "var(--mute)" }}>{personStats.length} 人・點開查看</span>
+          </div>
+          <span style={{ color: "var(--mute)" }}>{showPersons ? "▲" : "▼"}</span>
+        </button>
+        {showPersons && (
+          <div className="px-3 pb-3 sm:px-4 sm:pb-4 space-y-3">
       <section className="rounded-xl p-3 sm:p-4 border"
                style={{ background: "var(--panel)", borderColor: "var(--line)" }}>
         <div className="flex items-center gap-3 flex-wrap text-[11px] sm:text-xs">
@@ -4271,21 +4316,9 @@ function MonthlyView({ attendance, setSelectedDate, setTab, Y, M, TRAINING_DAYS,
         ))}
       </section>
 
-      {/* 學期出席次數：每人出席 / 可練習總次數，對照每週最低 3 次 */}
-      <SemesterPracticeSection currentRoster={currentRoster} deletedPersons={deletedPersons}
-                               attendance={attendance} config={config} setConfig={setConfig}
-                               isOwner={isOwner} logAction={logAction} />
-
-      {/* 日期區間統計（每天表定/實到人數） */}
-      <RangeStatsSection currentRoster={currentRoster} deletedPersons={deletedPersons}
-                         attendance={attendance} Y={Y} M={M} />
-
-      {/* 場次統計：星期×早午訓 平均、週/月趨勢、未點名提醒（僅管理員） */}
-      {isAdmin && (
-        <SessionStatsSection currentRoster={currentRoster} deletedPersons={deletedPersons}
-                             attendance={attendance} Y={Y} M={M}
-                             setSelectedDate={setSelectedDate} setTab={setTab} />
-      )}
+          </div>
+        )}
+      </section>
     </div>
   );
 }
@@ -4301,6 +4334,8 @@ const semPct = (n, d) => (d > 0 ? `${Math.round(n / d * 1000) / 10}%` : "—");
 
 function SemesterPracticeSection({ currentRoster, deletedPersons, attendance, config, setConfig, isOwner, logAction }) {
   const saved = (config?.semester?.start && config?.semester?.end) ? config.semester : DEFAULT_SEMESTER;
+  const vacs = useMemo(() => getVacations(config), [config?.vacations]);
+  const vacSig = JSON.stringify(vacs);
   const [expanded, setExpanded] = useState(true);
   const [startDate, setStartDate] = useState(saved.start);
   const [endDate, setEndDate] = useState(saved.end);
@@ -4320,11 +4355,11 @@ function SemesterPracticeSection({ currentRoster, deletedPersons, attendance, co
     const cur = new Date(s);
     while (cur <= e) {
       const ds = toDateStr(cur);
-      if (!getDateInfo(ds, attendance).off) {
+      if (!getDateInfo(ds, attendance).off && !inVacation(ds, vacs)) {
         ["am", "pm"].forEach(per => {
           const slot = attendance[ds]?.[per] || {};
           const anyPresent = Object.values(slot).some(v => v === "present");
-          if (getVenue(attendance, ds, per) !== "closed" || anyPresent) slots.push({ per, slot });
+          if (getVenue(attendance, ds, per) !== "closed" || anyPresent) slots.push({ ds, per, slot });
         });
       }
       cur.setDate(cur.getDate() + 1);
@@ -4342,9 +4377,16 @@ function SemesterPracticeSection({ currentRoster, deletedPersons, attendance, co
     const weeks = Math.ceil(spanDays / 7);
     const min = weeks * MIN_PER_WEEK;
     const total = slots.length;
+    // 至今：學期內、今天以前的所有可練習場次（今天已有點名的場次也算）。至今出席率低於「最低次數 ÷ 總次數」的比例 → 紅字
+    const todayT = tpeDateStr(0);
+    const done = slots.filter(x => x.ds < todayT || (x.ds === todayT && Object.keys(x.slot).length > 0));
+    const toTotal = done.length;
+    const minRatio = total > 0 ? min / total : 0;
     const all = people.map(p => {
       const att = slots.reduce((n, x) => n + (x.slot[p.seq] === "present" ? 1 : 0), 0);
-      return { p, att, below: att < min };
+      const toAtt = done.reduce((n, x) => n + (x.slot[p.seq] === "present" ? 1 : 0), 0);
+      const toLow = toTotal > 0 && toAtt / toTotal < minRatio;
+      return { p, att, toAtt, toLow, below: att < min };
     });
     // 4) 至今進度（僅供參考，不影響紅字）
     const today = toDateStr(new Date());
@@ -4352,8 +4394,8 @@ function SemesterPracticeSection({ currentRoster, deletedPersons, attendance, co
     if (today >= startDate && today <= endDate) {
       elapsedWeeks = Math.ceil((Math.round((fromDateStr(today) - s) / 86400000) + 1) / 7);
     }
-    return { total, amCount, pmCount: total - amCount, weeks, min, all, elapsedWeeks };
-  }, [valid, startDate, endDate, attendance, currentRoster, deletedPersons, spanDays]);
+    return { total, amCount, pmCount: total - amCount, weeks, min, all, elapsedWeeks, toTotal, minRatio, toLowCount: all.filter(r => r.toLow).length };
+  }, [valid, startDate, endDate, attendance, currentRoster, deletedPersons, spanDays, vacSig]);
 
   const rows = useMemo(() => {
     if (!calc) return [];
@@ -4381,15 +4423,16 @@ function SemesterPracticeSection({ currentRoster, deletedPersons, attendance, co
     if (!calc) return;
     const data = calc.all.map(r => ({
       "序號": r.p.seq, "班級": r.p.cls, "座號": r.p.num, "姓名": r.p.name, "年級": GRADE_NAMES[r.p.grade],
+      "至今出席": r.toAtt, "至今可練習": calc.toTotal, "至今出席率": semPct(r.toAtt, calc.toTotal), "至今偏低": r.toLow ? "是" : "",
       "出席次數": r.att, "可練習總次數": calc.total, "出席率": semPct(r.att, calc.total),
       "最低次數": calc.min, "未達最低": r.below ? "是" : "", "差距": r.below ? calc.min - r.att : 0,
     }));
     const ws = XLSX.utils.json_to_sheet(data, { origin: "A4" });
     XLSX.utils.sheet_add_aoa(ws, [
       [`學期出席次數　${startDate} ～ ${endDate}`],
-      [`可練習總次數 ${calc.total}（早訓 ${calc.amCount} + 午訓 ${calc.pmCount}）　共 ${calc.weeks} 週 × ${MIN_PER_WEEK} 次 ＝ 最低 ${calc.min} 次　未達最低 ${belowCount} 人`],
+      [`可練習總次數 ${calc.total}（早訓 ${calc.amCount} + 午訓 ${calc.pmCount}）　共 ${calc.weeks} 週 × ${MIN_PER_WEEK} 次 ＝ 最低 ${calc.min} 次　未達最低 ${belowCount} 人　至今可練習 ${calc.toTotal} 次，至今偏低 ${calc.toLowCount} 人`],
     ], { origin: "A1" });
-    ws["!cols"] = [{ wch: 6 }, { wch: 6 }, { wch: 6 }, { wch: 10 }, { wch: 8 }, { wch: 10 }, { wch: 12 }, { wch: 9 }, { wch: 9 }, { wch: 9 }, { wch: 6 }];
+    ws["!cols"] = [{ wch: 6 }, { wch: 6 }, { wch: 6 }, { wch: 10 }, { wch: 8 }, { wch: 9 }, { wch: 11 }, { wch: 11 }, { wch: 9 }, { wch: 10 }, { wch: 12 }, { wch: 9 }, { wch: 9 }, { wch: 9 }, { wch: 6 }];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "學期出席次數");
     XLSX.writeFile(wb, `學期出席次數_${startDate}_${endDate}.xlsx`);
@@ -4433,6 +4476,8 @@ function SemesterPracticeSection({ currentRoster, deletedPersons, attendance, co
             </button>
           </div>
 
+          <VacationEditor vacs={vacs} isOwner={isOwner} setConfig={setConfig} logAction={logAction} />
+
           {!calc ? (
             <div className="text-center py-4 text-sm" style={{ color: "var(--red)" }}>
               {spanDays < 1 ? "結束日期不能早於開始日期" : "區間過長（最多 400 天）"}
@@ -4447,6 +4492,11 @@ function SemesterPracticeSection({ currentRoster, deletedPersons, attendance, co
                 <div>
                   共 <b className="num">{calc.weeks}</b> 週 × {MIN_PER_WEEK} ＝ 最低 <b className="num" style={{ color: "var(--red)" }}>{calc.min}</b> 次
                   ・未達最低 <b className="num" style={{ color: belowCount > 0 ? "var(--red)" : "var(--green)" }}>{belowCount}</b> / {calc.all.length} 人
+                </div>
+                <div>
+                  至今可練習 <b className="num" style={{ color: "var(--ink)" }}>{calc.toTotal}</b> 次
+                  ・至今出席率低於 <b className="num" style={{ color: "var(--red)" }}>{semPct(calc.min, calc.total)}</b>（最低 {calc.min} ÷ {calc.total}）以紅字顯示
+                  ・偏低 <b className="num" style={{ color: calc.toLowCount > 0 ? "var(--red)" : "var(--green)" }}>{calc.toLowCount}</b> 人
                 </div>
                 {calc.elapsedWeeks !== null && (
                   <div className="text-[11px] mt-0.5" style={{ color: "var(--mute)" }}>
@@ -4467,12 +4517,14 @@ function SemesterPracticeSection({ currentRoster, deletedPersons, attendance, co
               </div>
 
               <div className="overflow-x-auto rounded-lg border" style={{ borderColor: "var(--line)" }}>
-                <table className="w-full text-xs" style={{ borderCollapse: "collapse", minWidth: 380 }}>
+                <table className="w-full text-xs" style={{ borderCollapse: "collapse", minWidth: 560 }}>
                   <thead>
                     <tr style={{ background: "var(--ink)", color: "var(--bg)" }}>
                       <th style={{ padding: "6px 8px", textAlign: "left" }}>姓名</th>
-                      <th style={{ padding: "6px 4px" }}>出席 / 總次數</th>
-                      <th style={{ padding: "6px 4px" }}>出席率</th>
+                      <th style={{ padding: "6px 4px" }}>至今 出席/總</th>
+                      <th style={{ padding: "6px 4px" }}>至今出席率</th>
+                      <th style={{ padding: "6px 4px" }}>整學期 出席/總</th>
+                      <th style={{ padding: "6px 4px" }}>整學期出席率</th>
                       <th style={{ padding: "6px 8px", textAlign: "right" }}>距最低</th>
                     </tr>
                   </thead>
@@ -4484,6 +4536,12 @@ function SemesterPracticeSection({ currentRoster, deletedPersons, attendance, co
                           <td style={{ padding: "6px 8px", color: c, fontWeight: r.below ? 700 : 500 }}>
                             {r.p.name}
                             <span className="num text-[10px] ml-1" style={{ color: "var(--mute)" }}>{r.p.cls}{r.p.num != null ? `-${r.p.num}` : ""}</span>
+                          </td>
+                          <td className="num" style={{ padding: "6px 4px", textAlign: "center", color: r.toLow ? "var(--red)" : "var(--ink)", fontWeight: 700 }}>
+                            {r.toAtt}/{calc.toTotal}
+                          </td>
+                          <td className="num" style={{ padding: "6px 4px", textAlign: "center", color: r.toLow ? "var(--red)" : "var(--ink)", fontWeight: r.toLow ? 700 : 400 }}>
+                            {semPct(r.toAtt, calc.toTotal)}
                           </td>
                           <td className="num" style={{ padding: "6px 4px", textAlign: "center", color: c, fontWeight: 700 }}>
                             {r.att}/{calc.total}
@@ -4498,7 +4556,7 @@ function SemesterPracticeSection({ currentRoster, deletedPersons, attendance, co
                       );
                     })}
                     {rows.length === 0 && (
-                      <tr><td colSpan={4} className="text-center py-4" style={{ color: "var(--mute)" }}>
+                      <tr><td colSpan={6} className="text-center py-4" style={{ color: "var(--mute)" }}>
                         {onlyBelow ? "目前沒有人低於最低次數" : "沒有隊員資料"}
                       </td></tr>
                     )}
@@ -4506,7 +4564,7 @@ function SemesterPracticeSection({ currentRoster, deletedPersons, attendance, co
                 </table>
               </div>
               <div className="text-[10px] mt-1.5" style={{ color: "var(--mute)" }}>
-                出席含遲到、補訓。可練習次數＝區間內每個非停練的早訓／午訓各算一次（週日需行事曆開放）。
+                出席含遲到、補訓。可練習次數＝區間內每個非停練的早訓／午訓各算一次（週日需行事曆開放），寒暑假不計入。
                 {isOwner ? "學期起迄日改好後，按「儲存為本學期」，之後預設就是這個區間。" : ""}
               </div>
             </>
@@ -4514,6 +4572,76 @@ function SemesterPracticeSection({ currentRoster, deletedPersons, attendance, co
         </div>
       )}
     </section>
+  );
+}
+
+// ============ 寒暑假（不計入出席率）============
+// 預設為大致日期（暑假 7/1～8/30、寒假 1/21～2/21），主管理員可在「學期出席次數」裡自行修改
+const DEFAULT_VACATIONS = [
+  { start: "2026-07-01", end: "2026-08-30", name: "暑假" },
+  { start: "2027-01-21", end: "2027-02-21", name: "寒假" },
+  { start: "2027-07-01", end: "2027-08-30", name: "暑假" },
+];
+const getVacations = (config) => (Array.isArray(config?.vacations) ? config.vacations : DEFAULT_VACATIONS);
+const inVacation = (ds, vacs) => (vacs || []).some(v => v && v.start && v.end && ds >= v.start && ds <= v.end);
+
+function VacationEditor({ vacs, isOwner, setConfig, logAction }) {
+  const [open, setOpen] = useState(false);
+  const [rows, setRows] = useState(vacs);
+  const [flag, setFlag] = useState(false);
+  const sig = JSON.stringify(vacs);
+  useEffect(() => { setRows(vacs); }, [sig]);
+  const complete = (r) => r.start && r.end && r.start <= r.end;
+  const allOk = rows.every(complete);
+  const dirty = JSON.stringify(rows) !== sig;
+  const upd = (i, patch) => setRows(rows.map((r, k) => (k === i ? { ...r, ...patch } : r)));
+  const save = () => {
+    if (!isOwner || !allOk || !dirty) return;
+    const after = rows.map(r => ({ start: r.start, end: r.end, name: (r.name || "").trim() || "寒暑假" }));
+    setConfig(prev => ({ ...prev, vacations: after }));
+    logAction("set_vacations", { target: "config/vacations", targetLabel: `寒暑假（不計入出席率）共 ${after.length} 段`, before: vacs, after });
+    setFlag(true); setTimeout(() => setFlag(false), 2500);
+  };
+  return (
+    <div className="mb-3 rounded-lg border" style={{ borderColor: "var(--line)" }}>
+      <button onClick={() => setOpen(!open)} className="w-full flex items-center justify-between px-3 py-2 text-left text-xs"
+              style={{ color: "var(--ink-2)" }}>
+        <span>🏖 寒暑假（不計入出席率）：{vacs.length === 0 ? "未設定" : vacs.map(v => `${v.name || "寒暑假"} ${v.start.slice(5)}～${v.end.slice(5)}`).join("、")}</span>
+        <span style={{ color: "var(--mute)" }}>{open ? "▲" : "▼"}</span>
+      </button>
+      {open && (
+        <div className="px-3 pb-3 space-y-2">
+          {rows.map((r, i) => (
+            <div key={i} className="flex items-center gap-1.5 flex-wrap">
+              <input type="text" value={r.name || ""} placeholder="名稱" disabled={!isOwner}
+                     onChange={e => upd(i, { name: e.target.value })}
+                     className="w-16 px-2 py-1 rounded-md border text-xs" style={{ borderColor: "var(--line-strong)", background: "var(--bg)" }} />
+              <input type="date" value={r.start || ""} disabled={!isOwner} onChange={e => upd(i, { start: e.target.value })}
+                     className="num px-2 py-1 rounded-md border text-xs" style={{ borderColor: "var(--line-strong)", background: "var(--bg)" }} />
+              <span style={{ color: "var(--mute)" }}>～</span>
+              <input type="date" value={r.end || ""} disabled={!isOwner} onChange={e => upd(i, { end: e.target.value })}
+                     className="num px-2 py-1 rounded-md border text-xs" style={{ borderColor: "var(--line-strong)", background: "var(--bg)" }} />
+              {isOwner && <button onClick={() => setRows(rows.filter((_, k) => k !== i))} className="font-bold px-1" style={{ color: "var(--red)" }} title="刪除">×</button>}
+            </div>
+          ))}
+          {isOwner ? (
+            <div className="flex items-center gap-2">
+              <button onClick={() => setRows([...rows, { name: "寒假", start: "", end: "" }])}
+                      className="btn-tactile px-2.5 py-1 rounded-md text-xs border" style={{ borderColor: "var(--line-strong)", color: "var(--ink-2)" }}>＋ 新增一段</button>
+              <button onClick={save} disabled={!allOk || !dirty}
+                      className="btn-tactile px-3 py-1 rounded-md text-xs font-medium"
+                      style={{ background: allOk && dirty ? "var(--green)" : "var(--line)", color: allOk && dirty ? "#fff" : "var(--mute)" }}>儲存</button>
+              {flag && <span className="text-xs" style={{ color: "var(--green)" }}>✓ 已儲存</span>}
+            </div>
+          ) : (
+            <div className="text-[10px]" style={{ color: "var(--mute)" }}>只有主管理員可以修改。</div>
+          )}
+          <div className="text-[10px]" style={{ color: "var(--mute)" }}>
+            這些日期的出席不列入出席率（月統計的出席率與排行、學期出席次數、家長端的出席率）。外練費用與出席紀錄本身不受影響。
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -4560,12 +4688,12 @@ const mergeParentAdj = (att, adjMap) => {
   return out;
 };
 // 學期內所有可練習場次（與「學期出席次數」同一套規則）
-const semesterSlots = (attendance, startDate, endDate) => {
+const semesterSlots = (attendance, startDate, endDate, vacs) => {
   const slots = [];
   const cur = fromDateStr(startDate), e = fromDateStr(endDate);
   while (cur <= e) {
     const ds = toDateStr(cur);
-    if (!getDateInfo(ds, attendance).off) {
+    if (!getDateInfo(ds, attendance).off && !inVacation(ds, vacs)) {
       ["am", "pm"].forEach(per => {
         const slot = attendance[ds]?.[per] || {};
         const anyPresent = Object.values(slot).some(v => v === "present");
@@ -4589,7 +4717,7 @@ const buildParentViews = ({ roster, attendance, bindings, config, today }) => {
   const sem = (config?.semester?.start && config?.semester?.end) ? config.semester : DEFAULT_SEMESTER;
   const spanDays = Math.round((fromDateStr(sem.end) - fromDateStr(sem.start)) / 86400000) + 1;
   const okSem = spanDays >= 1 && spanDays <= 400;
-  const slots = okSem ? semesterSlots(attendance, sem.start, sem.end) : [];
+  const slots = okSem ? semesterSlots(attendance, sem.start, sem.end, getVacations(config)) : [];
   const weeks = okSem ? Math.ceil(spanDays / 7) : 0;
   const min = weeks * MIN_PER_WEEK;
   // 「至今可練習總次數」＝學期內、今天以前所有可練習場次（今天已有點名資料的場次也算）
@@ -7307,6 +7435,7 @@ function ParentApp({ user, view }) {
 
   const stt = child.stats || { att: 0, total: 0, min: 0, weeks: 0, toAtt: 0, toTotal: 0 };
   const below = stt.att < stt.min;
+  const toLow = stt.toTotal > 0 && stt.total > 0 && (stt.toAtt / stt.toTotal) < (stt.min / stt.total);   // 至今出席率低於「最低次數 ÷ 總次數」
   // 學期每日紀錄：學期第一天～今天（不含休息日），依月份分頁
   const recDays = Object.keys(days).filter(ds => ds <= today && !days[ds].o && (!view.sem?.start || ds >= view.sem.start)).sort();
   const recMonths = Array.from(new Set(recDays.map(ds => ds.slice(0, 7))));
@@ -7364,10 +7493,15 @@ function ParentApp({ user, view }) {
               <div className="text-sm py-1" style={{ color: "var(--amber)" }}>資料更新中，教練開啟點名簿後會自動更新，請稍後重新整理。</div>
             ) : (
               <div className="flex items-end gap-3">
-                <div className="num text-4xl font-bold" style={{ color: "var(--ink)" }}>
+                <div className="num text-4xl font-bold" style={{ color: toLow ? "var(--red)" : "var(--ink)" }}>
                   {stt.toAtt}<span className="text-xl" style={{ color: "var(--mute)" }}>/{stt.toTotal}</span>
                 </div>
-                <div className="num text-lg pb-1" style={{ color: "var(--ink)" }}>{semPct(stt.toAtt, stt.toTotal)}</div>
+                <div className="num text-lg pb-1" style={{ color: toLow ? "var(--red)" : "var(--ink)" }}>{semPct(stt.toAtt, stt.toTotal)}</div>
+              </div>
+            )}
+            {toLow && stt.toTotal > 0 && (
+              <div className="text-xs mt-0.5" style={{ color: "var(--red)" }}>
+                低於整學期最低要求的比例（{semPct(stt.min, stt.total)}）
               </div>
             )}
           </div>
