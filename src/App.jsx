@@ -1611,7 +1611,7 @@ function AttendanceApp({ user }) {
         "實到": present,
         "缺席": absent,
         "待點名": pending,
-        "補訓": bonus,
+        "臨時出席": bonus,
         "遲到": late,
         "出席率": `${rate}%`,
         [`${EXT_LABEL}早訓`]: yyAm,
@@ -1635,7 +1635,7 @@ function AttendanceApp({ user }) {
       "實到": totalPresent,
       "缺席": personData.reduce((a, r) => a + r["缺席"], 0),
       "待點名": personData.reduce((a, r) => a + r["待點名"], 0),
-      "補訓": personData.reduce((a, r) => a + r["補訓"], 0),
+      "臨時出席": personData.reduce((a, r) => a + r["臨時出席"], 0),
       "遲到": personData.reduce((a, r) => a + r["遲到"], 0),
       "出席率": totalScheduled === 0 ? "0%" : `${Math.round(totalPresent / totalScheduled * 100)}%`,
       [`${EXT_LABEL}早訓`]: personData.reduce((a, r) => a + r[`${EXT_LABEL}早訓`], 0),
@@ -1704,7 +1704,7 @@ function AttendanceApp({ user }) {
           "實到": on,
           "缺席": no,
           "待點名": pn,
-          "補訓": bn,
+          "臨時出席": bn,
           "遲到": lt,
           "出席率": sch === 0 ? "—" : `${Math.round(on / sch * 100)}%`,
           "個練": venue === "yongyun" ? soloCnt : "",
@@ -1723,7 +1723,7 @@ function AttendanceApp({ user }) {
       "實到": sessionData.reduce((a, r) => a + r["實到"], 0),
       "缺席": sessionData.reduce((a, r) => a + r["缺席"], 0),
       "待點名": sessionData.reduce((a, r) => a + r["待點名"], 0),
-      "補訓": sessionData.reduce((a, r) => a + r["補訓"], 0),
+      "臨時出席": sessionData.reduce((a, r) => a + r["臨時出席"], 0),
       "遲到": sessionData.reduce((a, r) => a + r["遲到"], 0),
       "出席率": "",
       "個練": sessionData.reduce((a, r) => a + (typeof r["個練"] === "number" ? r["個練"] : 0), 0),
@@ -2614,14 +2614,14 @@ function RollCallView({ selectedDate, setSelectedDate, period, setPeriod, attend
     adjAdd: rows.filter(r => r.adj === "add").length,
     totalRoster: rows.length,
   }), [rows]);
-  // 實際到場 = 表定到 + 補訓到
+  // 實際到場 = 表定到 + 臨時出席到
   const actualPresent = stats.onTime + stats.bonus;
   // 表定出席率 = 表定到 / 表定總數
   // 看「該來的有沒有來」，最高 100%
   const scheduledRate = stats.scheduledTotal === 0
     ? null
     : Math.round(stats.onTime / stats.scheduledTotal * 100);
-  // 實際出席率 = (表定到 + 補訓到) / 全隊人數
+  // 實際出席率 = (表定到 + 臨時出席到) / 全隊人數
   // 看「整隊到場率」
   const actualRate = rows.length === 0
     ? null
@@ -3092,7 +3092,7 @@ function RollCallView({ selectedDate, setSelectedDate, period, setPeriod, attend
               </div>
               {stats.bonus > 0 && (
                 <div className="text-[9px] sm:text-[10px] text-right" style={{ color: "var(--blue)" }}>
-                  含補訓 +{stats.bonus}
+                  含臨時出席 +{stats.bonus}
                 </div>
               )}
             </div>
@@ -3152,7 +3152,7 @@ function RollCallView({ selectedDate, setSelectedDate, period, setPeriod, attend
           <div className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm border"
                style={{ background: "var(--blue-bg)", borderColor: "var(--blue)", color: "var(--blue)" }}>
             <Sparkles size={14} strokeWidth={2.5} />
-            <span className="font-medium"><span className="num">{stats.bonus}</span> 位補訓出席</span>
+            <span className="font-medium"><span className="num">{stats.bonus}</span> 位未登記出席（臨時出席）</span>
           </div>
         </div>
       )}
@@ -3168,7 +3168,7 @@ function RollCallView({ selectedDate, setSelectedDate, period, setPeriod, attend
           {stats.adjAdd > 0 && (
             <div className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm border"
                  style={{ background: "var(--blue-bg)", borderColor: "var(--blue)", color: "var(--blue)" }}>
-              <span className="font-medium">👪 家長臨時出席 <span className="num">{stats.adjAdd}</span> 位（已列入待點名）</span>
+              <span className="font-medium">👪 前日登記出席（補訓出席） <span className="num">{stats.adjAdd}</span> 位（已列入待點名）</span>
             </div>
           )}
         </div>
@@ -3183,7 +3183,7 @@ function RollCallView({ selectedDate, setSelectedDate, period, setPeriod, attend
             { k: "no_show", l: `缺席 ${stats.noShow}` },
             { k: "scheduled", l: `表定出席 ${stats.scheduledTotal}` },
             { k: "excused", l: `表定請假 ${stats.excusedTotal}` },
-            ...(stats.bonus > 0 ? [{ k: "bonus", l: `補訓 ${stats.bonus}` }] : []),
+            ...(stats.bonus > 0 ? [{ k: "bonus", l: `臨時出席 ${stats.bonus}` }] : []),
           ].map(f => {
             const active = filter === f.k;
             return (
@@ -3331,9 +3331,9 @@ function CallRow({ m, mark, markLate, markSolo, setPersonNote, isYongyun, isAdmi
   }
   else if (m.status === "no_show") actualLabel = { t: "✗ 未到", b: "var(--red)", f: "#fff" };
   else if (m.status === "bonus") {
-    if (m.solo) actualLabel = { t: "+ 補訓（個練）", b: "#7C4DBC", f: "#fff" };
-    else if (m.late) actualLabel = { t: "+ 補訓（遲到）", b: "#E07B30", f: "#fff" };
-    else actualLabel = { t: "+ 補訓出席", b: "var(--blue)", f: "#fff" };
+    if (m.solo) actualLabel = { t: "+ 臨時出席（個練）", b: "#7C4DBC", f: "#fff" };
+    else if (m.late) actualLabel = { t: "+ 臨時出席（遲到）", b: "#E07B30", f: "#fff" };
+    else actualLabel = { t: "+ 未登記出席（臨時出席）", b: "var(--blue)", f: "#fff" };
   }
   else if (m.status === "confirmed_excused") actualLabel = { t: "已確認請假", b: "var(--ink-2)", f: "#fff" };
 
@@ -3374,7 +3374,7 @@ function CallRow({ m, mark, markLate, markSolo, setPersonNote, isYongyun, isAdmi
                     color: m.adj === "add" ? "#fff" : m.adj === "leave" ? "#5C4810" : m.scheduled ? "#fff" : "var(--mute)",
                     border: `1px ${m.adj === "leave" ? "dashed" : "solid"} ${m.adj === "add" ? "var(--blue)" : m.adj === "leave" ? "var(--amber)" : m.scheduled ? "var(--green)" : "var(--line-strong)"}`,
                   }}>
-              {m.adj === "add" ? "＋ 臨時出席" : m.adj === "leave" ? "○ 臨時請假" : m.scheduled ? "● 表定出席" : "○ 表定不出席"}
+              {m.adj === "add" ? "＋ 前日登記出席（補訓出席）" : m.adj === "leave" ? "○ 臨時請假" : m.scheduled ? "● 表定出席" : "○ 表定不出席"}
             </span>
             {actualLabel && (
               <span className="text-[10px] sm:text-xs px-1.5 py-0.5 rounded font-medium"
@@ -3664,7 +3664,7 @@ function DailyView({ selectedDate, setSelectedDate, attendance, setTab, setPerio
     const buckets = {
       no_show:  { label: "缺席",     color: "var(--red)",   members: [] },
       pending:  { label: "待點名",   color: "var(--amber)", members: [] },
-      bonus:    { label: "補訓出席", color: "var(--blue)",  members: [] },
+      bonus:    { label: "未登記出席（臨時出席）", color: "var(--blue)",  members: [] },
       on_time:  { label: "已出席",   color: "var(--green)", members: [] },
       excused:  { label: "已請假",   color: "var(--mute)",  members: [] },
     };
@@ -3909,7 +3909,7 @@ function DaySessionSummary({ label, Ic, stats, onClick, venue, dateStr, per }) {
             <span style={{ color: "var(--amber)" }}>待點 {stats.pn}</span>
             {stats.bn > 0 && (<>
               <span style={{ color: "var(--mute)" }}>·</span>
-              <span style={{ color: "var(--blue)" }}>補訓 {stats.bn}</span>
+              <span style={{ color: "var(--blue)" }}>臨時出席 {stats.bn}</span>
             </>)}
           </div>
         </>
@@ -3926,7 +3926,7 @@ function DailyRow({ m }) {
     if (status === "on_time") { txt = late ? "✓ 出席🕐" : "✓ 出席"; bg = late ? "#E07B30" : "var(--green)"; fg = "#fff"; }
     else if (status === "no_show") { txt = "✗ 未到"; bg = "var(--red)"; fg = "#fff"; }
     else if (status === "pending") { txt = "● 待點"; bg = "var(--amber-bg)"; fg = "#5C4810"; }
-    else if (status === "bonus") { txt = late ? "+ 補訓🕐" : "+ 補訓"; bg = late ? "#E07B30" : "var(--blue)"; fg = "#fff"; }
+    else if (status === "bonus") { txt = late ? "+ 臨時出席🕐" : "+ 臨時出席"; bg = late ? "#E07B30" : "var(--blue)"; fg = "#fff"; }
     else if (status === "confirmed_excused") { txt = "○ 請假"; bg = "var(--panel-2)"; fg = "var(--ink-2)"; }
     else if (status === "pending_excused") { txt = "○ 請假"; bg = "transparent"; fg = "var(--mute)"; }
     return (
@@ -3938,7 +3938,7 @@ function DailyRow({ m }) {
   };
 
   const allExcused = !m.amSch && !m.pmSch;
-  // 但如果這天有任何補訓出席（bonus），不要淡色
+  // 但如果這天有任何臨時出席（bonus），不要淡色
   const hasAnyPresent = m.amStatus === "on_time" || m.amStatus === "bonus" ||
                         m.pmStatus === "on_time" || m.pmStatus === "bonus";
   const dim = (allExcused && !hasAnyPresent) ? 0.55 : 1;
@@ -4277,7 +4277,7 @@ function MonthlyView({ attendance, setSelectedDate, setTab, Y, M, TRAINING_DAYS,
           <Legend color="var(--green)" label="出席" />
           <Legend color="var(--red)" label="缺席" />
           <Legend color="var(--amber)" label="待點名" />
-          <Legend color="var(--blue)" label="補訓" />
+          <Legend color="var(--blue)" label="臨時出席" />
           <Legend color="var(--line-strong)" label="已請假" />
           <Legend color="var(--line)" label="無訓練" />
         </div>
@@ -4326,7 +4326,7 @@ function MonthlyView({ attendance, setSelectedDate, setTab, Y, M, TRAINING_DAYS,
 // === 學期出席次數 ===
 // 可練習總次數：學期區間內，每個「非停練」的早訓／午訓各算 1 次（含週六、週日；場地不限龍門／外練／其他）。
 //   週日只有行事曆開放（或已有點名）才算；已有人被點出席的場次，即使事後被設成停練也算進去。
-// 出席次數：該生在這些場次中被點「出席」的次數（遲到、補訓都算出席）。
+// 出席次數：該生在這些場次中被點「出席」的次數（遲到、臨時出席都算出席）。
 // 最低次數：學期總週數（無條件進位）× 每週 3 次；出席次數低於最低次數 → 紅字。
 const MIN_PER_WEEK = 3;
 const DEFAULT_SEMESTER = { start: "2026-08-31", end: "2027-01-20" };
@@ -4564,7 +4564,7 @@ function SemesterPracticeSection({ currentRoster, deletedPersons, attendance, co
                 </table>
               </div>
               <div className="text-[10px] mt-1.5" style={{ color: "var(--mute)" }}>
-                出席含遲到、補訓。可練習次數＝區間內每個非停練的早訓／午訓各算一次（週日需行事曆開放），寒暑假不計入。
+                出席含遲到、臨時出席。可練習次數＝區間內每個非停練的早訓／午訓各算一次（週日需行事曆開放），寒暑假不計入。
                 {isOwner ? "學期起迄日改好後，按「儲存為本學期」，之後預設就是這個區間。" : ""}
               </div>
             </>
@@ -4934,7 +4934,7 @@ function RangeStatsSection({ currentRoster, deletedPersons, attendance, Y, M }) 
                 </table>
               </div>
               <div className="text-[10px] mt-1.5" style={{ color: "var(--mute)" }}>
-                登記＝表定出席（含補訓調整後的表定）；實到＝實際點名為出席（含補訓）。跨月區間會自動計入當時仍在隊的畢業生。
+                登記＝表定出席（含家長異動調整後的表定）；實到＝實際點名為出席（含臨時出席）。跨月區間會自動計入當時仍在隊的畢業生。
               </div>
             </>
           )}
@@ -5996,7 +5996,7 @@ function PersonMonthRow({ s, onCellClick }) {
         <span><span style={{ color: "var(--green)" }}>實到</span> <span className="num font-medium" style={{ color: "var(--green)" }}>{s.present}</span></span>
         {s.absent > 0 && <span><span style={{ color: "var(--red)" }}>缺席</span> <span className="num font-medium" style={{ color: "var(--red)" }}>{s.absent}</span></span>}
         {s.pending > 0 && <span><span style={{ color: "var(--amber)" }}>待點</span> <span className="num font-medium" style={{ color: "var(--amber)" }}>{s.pending}</span></span>}
-        {s.bonus > 0 && <span><span style={{ color: "var(--blue)" }}>補訓</span> <span className="num font-medium" style={{ color: "var(--blue)" }}>{s.bonus}</span></span>}
+        {s.bonus > 0 && <span><span style={{ color: "var(--blue)" }}>臨時出席</span> <span className="num font-medium" style={{ color: "var(--blue)" }}>{s.bonus}</span></span>}
         {s.late > 0 && <span><span style={{ color: "#E07B30" }}>遲到</span> <span className="num font-medium" style={{ color: "#E07B30" }}>{s.late}</span></span>}
       </div>
 
@@ -6037,7 +6037,7 @@ function PersonMonthRow({ s, onCellClick }) {
 function labelOf(st) {
   return ({
     on_time: "出席", no_show: "缺席", pending: "待點名",
-    bonus: "補訓", confirmed_excused: "請假", off: "—",
+    bonus: "臨時出席", confirmed_excused: "請假", off: "—",
   })[st] || "—";
 }
 
@@ -6227,7 +6227,7 @@ function ScreenshotView({ selectedDate, attendance, onExit, onPrevDay, onNextDay
     const hasBonus = m.amStatus === "bonus" || m.pmStatus === "bonus";
     const hasLate = (m.amLate && (m.amStatus === "on_time" || m.amStatus === "bonus")) ||
                     (m.pmLate && (m.pmStatus === "on_time" || m.pmStatus === "bonus"));
-    // 補訓的人不應該淡色
+    // 臨時出席的人不應該淡色
     const hasAnyPresent = m.amStatus === "on_time" || m.amStatus === "bonus" ||
                           m.pmStatus === "on_time" || m.pmStatus === "bonus";
     const dim = (allExcused && !hasAnyPresent) ? 0.5 : 1;
@@ -6767,7 +6767,7 @@ function ScreenshotView({ selectedDate, attendance, onExit, onPrevDay, onNextDay
             </div>
             <div className="flex items-center gap-1.5">
               <Tiny status="bonus" />
-              <span style={{ color: "#2F4FA8", fontWeight: 700 }}>沒排+到（補訓）</span>
+              <span style={{ color: "#2F4FA8", fontWeight: 700 }}>沒排+到（臨時出席）</span>
             </div>
             <div className="flex items-center gap-1.5">
               <Tiny status="confirmed_excused" />
@@ -7528,7 +7528,7 @@ function ParentApp({ user, view }) {
           </div>
           <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] mb-3" style={{ color: "var(--ink-2)" }}>
             <span><span style={{ color: "var(--green)" }}>●</span> 表定出席</span>
-            <span><span style={{ color: "var(--blue)" }}>＋</span> 臨時出席</span>
+            <span><span style={{ color: "var(--blue)" }}>＋</span> 前日登記出席（補訓出席）</span>
             <span><span style={{ color: "var(--amber)" }}>○</span> 臨時請假</span>
             <span><span style={{ color: "var(--mute)" }}>○</span> 未排課</span>
           </div>
@@ -7552,7 +7552,7 @@ function ParentApp({ user, view }) {
                         const c = st.slot.c;
                         let label, bg, fg, bd;
                         if (c) { label = "停練"; bg = "transparent"; fg = "var(--mute)"; bd = "var(--line)"; }
-                        else if (st.tag === "add") { label = "＋ 臨時出席"; bg = "var(--blue)"; fg = "#fff"; bd = "var(--blue)"; }
+                        else if (st.tag === "add") { label = "＋ 前日登記出席（補訓出席）"; bg = "var(--blue)"; fg = "#fff"; bd = "var(--blue)"; }
                         else if (st.tag === "leave") { label = "○ 臨時請假"; bg = "var(--amber-bg)"; fg = "#5C4810"; bd = "var(--amber)"; }
                         else if (st.slot.s === 1) { label = "● 表定出席"; bg = "var(--green)"; fg = "#fff"; bd = "var(--green)"; }
                         else { label = "○ 未排課"; bg = "transparent"; fg = "var(--mute)"; bd = "var(--line-strong)"; }
