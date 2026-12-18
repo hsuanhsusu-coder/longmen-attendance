@@ -4592,8 +4592,8 @@ const buildParentViews = ({ roster, attendance, bindings, config, today }) => {
   const slots = okSem ? semesterSlots(attendance, sem.start, sem.end) : [];
   const weeks = okSem ? Math.ceil(spanDays / 7) : 0;
   const min = weeks * MIN_PER_WEEK;
-  // 「至今全隊練習總次數」＝學期內、今天（含）以前、已經有點名資料的場次
-  const doneSlots = slots.filter(x => x.ds <= today && Object.keys(x.slot).length > 0);
+  // 「至今可練習總次數」＝學期內、今天以前所有可練習場次（今天已有點名資料的場次也算）
+  const doneSlots = slots.filter(x => x.ds < today || (x.ds === today && Object.keys(x.slot).length > 0));
   // 每日紀錄：從學期第一天到今天，再加未來 14 天（供家長調整）
   const histFrom = (okSem && sem.start <= today) ? sem.start : addDaysStr(today, -PARENT_PAST_DAYS);
   const dayList = [];
@@ -4636,7 +4636,7 @@ const buildParentViews = ({ roster, attendance, bindings, config, today }) => {
       });
       children.push({ seq, name: p.name, grade: p.grade, stats: { att, total: slots.length, min, weeks, toAtt, toTotal: doneSlots.length }, days });
     });
-    const body = { children, sem: { start: sem.start, end: sem.end }, today };
+    const body = { ver: 2, children, sem: { start: sem.start, end: sem.end }, today };
     out[email] = { email, seqs: children.map(c => c.seq), ...body, hash: hashStr(JSON.stringify(body)) };
   });
   return out;
@@ -7359,16 +7359,20 @@ function ParentApp({ user, view }) {
             <div className="num text-[10px]" style={{ color: "var(--mute)" }}>{view.sem?.start} ～ {view.sem?.end}</div>
           </div>
           <div className="mt-2">
-            <div className="text-[11px]" style={{ color: "var(--mute)" }}>至今（已出席 / 全隊已練習次數）</div>
-            <div className="flex items-end gap-3">
-              <div className="num text-4xl font-bold" style={{ color: "var(--ink)" }}>
-                {stt.toAtt}<span className="text-xl" style={{ color: "var(--mute)" }}>/{stt.toTotal}</span>
+            <div className="text-[11px]" style={{ color: "var(--mute)" }}>至今（已出席 / 可練習總次數）</div>
+            {stt.toTotal === undefined ? (
+              <div className="text-sm py-1" style={{ color: "var(--amber)" }}>資料更新中，教練開啟點名簿後會自動更新，請稍後重新整理。</div>
+            ) : (
+              <div className="flex items-end gap-3">
+                <div className="num text-4xl font-bold" style={{ color: "var(--ink)" }}>
+                  {stt.toAtt}<span className="text-xl" style={{ color: "var(--mute)" }}>/{stt.toTotal}</span>
+                </div>
+                <div className="num text-lg pb-1" style={{ color: "var(--ink)" }}>{semPct(stt.toAtt, stt.toTotal)}</div>
               </div>
-              <div className="num text-lg pb-1" style={{ color: "var(--ink)" }}>{semPct(stt.toAtt, stt.toTotal)}</div>
-            </div>
+            )}
           </div>
           <div className="mt-3 pt-3 border-t" style={{ borderColor: "var(--line)" }}>
-            <div className="text-[11px]" style={{ color: "var(--mute)" }}>整學期（已出席 / 可練習總次數）</div>
+            <div className="text-[11px]" style={{ color: "var(--mute)" }}>整學期（已出席 / 整學期可練習總次數）</div>
             <div className="flex items-end gap-3">
               <div className="num text-2xl font-bold" style={{ color: below ? "var(--red)" : "var(--green)" }}>
                 {stt.att}<span className="text-base" style={{ color: "var(--mute)" }}>/{stt.total}</span>
