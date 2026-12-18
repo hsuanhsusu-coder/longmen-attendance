@@ -4583,7 +4583,7 @@ const slotCode = (att, ds, per, seq) => {
   if (v === "absent") return "x";
   return "";
 };
-const emptyParentView = (email) => ({ email, seqs: [], children: [], team: {}, sem: {}, today: "", hash: "empty" });
+const emptyParentView = (email) => ({ email, seqs: [], children: [], sem: {}, today: "", hash: "empty" });
 // 為每位已綁定的家長產生「只含自己孩子」的資料（家長端只讀這份，讀不到全隊資料）
 const buildParentViews = ({ roster, attendance, bindings, config, today }) => {
   const sem = (config?.semester?.start && config?.semester?.end) ? config.semester : DEFAULT_SEMESTER;
@@ -4592,13 +4592,12 @@ const buildParentViews = ({ roster, attendance, bindings, config, today }) => {
   const slots = okSem ? semesterSlots(attendance, sem.start, sem.end) : [];
   const weeks = okSem ? Math.ceil(spanDays / 7) : 0;
   const min = weeks * MIN_PER_WEEK;
-  // 全隊概況（只有彙總數字，沒有個人資料）
-  const rolled = slots.filter(x => Object.keys(x.slot).length > 0);
-  let teamPresent = 0;
-  rolled.forEach(x => { teamPresent += Object.values(x.slot).filter(v => v === "present").length; });
-  const team = { rolled: rolled.length, avg: rolled.length ? Math.round(teamPresent / rolled.length) : 0, rosterN: roster.length };
+  // 「至今全隊練習總次數」＝學期內、今天（含）以前、已經有點名資料的場次
+  const doneSlots = slots.filter(x => x.ds <= today && Object.keys(x.slot).length > 0);
+  // 每日紀錄：從學期第一天到今天，再加未來 14 天（供家長調整）
+  const histFrom = (okSem && sem.start <= today) ? sem.start : addDaysStr(today, -PARENT_PAST_DAYS);
   const dayList = [];
-  for (let i = -PARENT_PAST_DAYS; i <= PARENT_FUTURE_DAYS; i++) dayList.push(addDaysStr(today, i));
+  for (let ds = histFrom; ds <= addDaysStr(today, PARENT_FUTURE_DAYS); ds = addDaysStr(ds, 1)) dayList.push(ds);
   const bySeq = new Map(roster.map(p => [String(p.seq), p]));
   const byEmail = {};
   Object.keys(bindings || {}).forEach(sk => {
@@ -4615,6 +4614,7 @@ const buildParentViews = ({ roster, attendance, bindings, config, today }) => {
       const p = bySeq.get(String(seq));
       if (!p) return;
       const att = slots.reduce((n, x) => n + (x.slot[seq] === "present" ? 1 : 0), 0);
+      const toAtt = doneSlots.reduce((n, x) => n + (x.slot[seq] === "present" ? 1 : 0), 0);
       const days = {};
       dayList.forEach(ds => {
         const info = getDateInfo(ds, attendance);
@@ -4624,21 +4624,19 @@ const buildParentViews = ({ roster, attendance, bindings, config, today }) => {
           const idx = per === "am" ? info.amIdx : info.pmIdx;
           const venue = getVenue(attendance, ds, per);
           const closed = venue === "closed";
-          const slot = attendance?.[ds]?.[per] || {};
           d[per] = {
             c: closed ? 1 : 0,
-            v: closed ? "" : vLabel(venue, ds, per),
             s: getSchBase(attendance, ds, p, idx) ? 1 : 0,
             a: slotCode(attendance, ds, per, seq),
             j: getAdj(attendance, ds, p, idx) || "",
-            n: Object.values(slot).filter(v => v === "present").length,
           };
+          if (ds > today && !closed) d[per].v = vLabel(venue, ds, per);   // 場地名稱只需要未來的日子
         });
         days[ds] = d;
       });
-      children.push({ seq, name: p.name, grade: p.grade, stats: { att, total: slots.length, min, weeks }, days });
+      children.push({ seq, name: p.name, grade: p.grade, stats: { att, total: slots.length, min, weeks, toAtt, toTotal: doneSlots.length }, days });
     });
-    const body = { children, team, sem: { start: sem.start, end: sem.end }, today };
+    const body = { children, sem: { start: sem.start, end: sem.end }, today };
     out[email] = { email, seqs: children.map(c => c.seq), ...body, hash: hashStr(JSON.stringify(body)) };
   });
   return out;
@@ -7244,6 +7242,7 @@ function ParentApp({ user, view }) {
   const [today, setToday] = useState(tpeDateStr(0));
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
+  const [recMonth, setRecMonth] = useState("");
 
   useEffect(() => {
     const link = document.createElement("link");
@@ -7306,14 +7305,25 @@ function ParentApp({ user, view }) {
     else setSlot(ds, per, st.eff ? null : "add");
   };
 
-  const stt = child.stats || { att: 0, total: 0, min: 0, weeks: 0 };
+  const stt = child.stats || { att: 0, total: 0, min: 0, weeks: 0, toAtt: 0, toTotal: 0 };
   const below = stt.att < stt.min;
-  const team = view.team || {};
-  const pastDays = [];
-  for (let i = 0; i < 14; i++) {
-    const ds = addDaysStr(today, -i);
-    if (days[ds] && !days[ds].o) pastDays.push(ds);
-  }
+  // 學期每日紀錄：學期第一天～今天（不含休息日），依月份分頁
+  const recDays = Object.keys(days).filter(ds => ds <= today && !days[ds].o && (!view.sem?.start || ds >= view.sem.start)).sort();
+  const recMonths = Array.from(new Set(recDays.map(ds => ds.slice(0, 7))));
+  const curMonth = recMonths.includes(recMonth) ? recMonth : (recMonths.includes(today.slice(0, 7)) ? today.slice(0, 7) : recMonths[recMonths.length - 1]);
+  const monthDays = recDays.filter(ds => ds.slice(0, 7) === curMonth).reverse();
+  const slotText = (ds, per) => {
+    const st = slotState(ds, per);
+    if (!st || st.slot.c) return { txt: "停練", col: "var(--mute)", hit: 0 };
+    const a = st.slot.a;
+    if (a === "p") return { txt: "✓ 出席", col: "var(--green)", hit: 1 };
+    if (a === "l") return { txt: "✓ 遲到", col: "#E07B30", hit: 1 };
+    if (a === "x") return st.eff ? { txt: "✗ 未到", col: "var(--red)", hit: 0 } : { txt: "請假", col: "var(--mute)", hit: 0 };
+    if (st.tag === "leave") return { txt: "臨時請假", col: "var(--amber)", hit: 0 };
+    if (st.eff) return { txt: ds === today ? "待點名" : "無紀錄", col: "var(--mute)", hit: 0 };
+    return { txt: "—", col: "var(--mute)", hit: 0 };
+  };
+  const monthHits = monthDays.reduce((n, ds) => n + slotText(ds, "am").hit + slotText(ds, "pm").hit, 0);
 
   const card = { background: "var(--panel)", borderColor: "var(--line)" };
 
@@ -7348,30 +7358,29 @@ function ParentApp({ user, view }) {
             <div className="display-cn text-base" style={{ color: "var(--ink)" }}>{child.name} 的學期出席</div>
             <div className="num text-[10px]" style={{ color: "var(--mute)" }}>{view.sem?.start} ～ {view.sem?.end}</div>
           </div>
-          <div className="flex items-end gap-3 mt-2">
-            <div className="num text-4xl font-bold" style={{ color: below ? "var(--red)" : "var(--green)" }}>
-              {stt.att}<span className="text-xl" style={{ color: "var(--mute)" }}>/{stt.total}</span>
+          <div className="mt-2">
+            <div className="text-[11px]" style={{ color: "var(--mute)" }}>至今（已出席 / 全隊已練習次數）</div>
+            <div className="flex items-end gap-3">
+              <div className="num text-4xl font-bold" style={{ color: "var(--ink)" }}>
+                {stt.toAtt}<span className="text-xl" style={{ color: "var(--mute)" }}>/{stt.toTotal}</span>
+              </div>
+              <div className="num text-lg pb-1" style={{ color: "var(--ink)" }}>{semPct(stt.toAtt, stt.toTotal)}</div>
             </div>
-            <div className="num text-lg pb-1" style={{ color: below ? "var(--red)" : "var(--green)" }}>{semPct(stt.att, stt.total)}</div>
           </div>
-          <div className="text-xs mt-1.5" style={{ color: below ? "var(--red)" : "var(--mute)" }}>
-            每週至少 {MIN_PER_WEEK} 次，本學期共 {stt.weeks} 週，最低 {stt.min} 次
-            {below ? `（目前差 ${stt.min - stt.att} 次）` : "　✓ 已達標"}
+          <div className="mt-3 pt-3 border-t" style={{ borderColor: "var(--line)" }}>
+            <div className="text-[11px]" style={{ color: "var(--mute)" }}>整學期（已出席 / 可練習總次數）</div>
+            <div className="flex items-end gap-3">
+              <div className="num text-2xl font-bold" style={{ color: below ? "var(--red)" : "var(--green)" }}>
+                {stt.att}<span className="text-base" style={{ color: "var(--mute)" }}>/{stt.total}</span>
+              </div>
+              <div className="num text-base pb-0.5" style={{ color: below ? "var(--red)" : "var(--green)" }}>{semPct(stt.att, stt.total)}</div>
+            </div>
+            <div className="text-xs mt-1" style={{ color: below ? "var(--red)" : "var(--mute)" }}>
+              每週至少 {MIN_PER_WEEK} 次，本學期共 {stt.weeks} 週，最低 {stt.min} 次
+              {below ? `（目前差 ${stt.min - stt.att} 次）` : "　✓ 已達標"}
+            </div>
           </div>
         </section>
-
-        {/* 全隊概況 */}
-        {team.rolled > 0 && (
-          <section className="rounded-2xl border-2 p-4" style={card}>
-            <div className="display-cn text-base mb-1" style={{ color: "var(--ink)" }}>全隊概況</div>
-            <div className="text-sm" style={{ color: "var(--ink-2)" }}>
-              已點名 <span className="num font-bold">{team.rolled}</span> 場，平均每場實到
-              <span className="num font-bold"> {team.avg} </span>人 / 在隊
-              <span className="num font-bold"> {team.rosterN} </span>人，
-              平均出席率 <span className="num font-bold">{team.rosterN ? Math.round(team.avg / team.rosterN * 100) : 0}%</span>
-            </div>
-          </section>
-        )}
 
         {/* 未來一週調整 */}
         <section className="rounded-2xl border-2 p-4" style={card}>
@@ -7426,36 +7435,42 @@ function ParentApp({ user, view }) {
           </div>
         </section>
 
-        {/* 近期紀錄 */}
+        {/* 學期每日紀錄 */}
         <section className="rounded-2xl border-2 p-4" style={card}>
-          <div className="display-cn text-base mb-2" style={{ color: "var(--ink)" }}>近 14 天紀錄</div>
-          {pastDays.length === 0 ? (
+          <div className="display-cn text-base mb-2" style={{ color: "var(--ink)" }}>{child.name} 的每日出席紀錄</div>
+          {recMonths.length === 0 ? (
             <div className="text-xs" style={{ color: "var(--mute)" }}>目前沒有紀錄</div>
           ) : (
-            <div className="space-y-1.5">
-              {pastDays.map(ds => (
-                <div key={ds} className="flex items-center gap-2 text-sm">
-                  <span className="num w-24 shrink-0 text-xs" style={{ color: "var(--ink-2)" }}>{fmtMD(ds)}</span>
-                  {["am", "pm"].map(per => {
-                    const st = slotState(ds, per);
-                    if (!st || st.slot.c) return <span key={per} className="text-[11px] flex-1" style={{ color: "var(--mute)" }}>{PER_ZH[per]} 停練</span>;
-                    const a = st.slot.a;
-                    let txt = "—", col = "var(--mute)";
-                    if (a === "p") { txt = "✓ 出席"; col = "var(--green)"; }
-                    else if (a === "l") { txt = "✓ 遲到"; col = "#E07B30"; }
-                    else if (a === "x") { if (st.eff) { txt = "✗ 未到"; col = "var(--red)"; } else { txt = "請假"; col = "var(--mute)"; } }
-                    else if (st.tag === "leave") { txt = "臨時請假"; col = "var(--amber)"; }
-                    else if (st.eff) { txt = "待記錄"; col = "var(--mute)"; }
-                    return (
-                      <span key={per} className="text-[12px] flex-1" style={{ color: col }}>
-                        {PER_ZH[per]} {txt}{st.tag === "add" && a ? "（臨時）" : ""}
-                        {st.slot.n > 0 && <span className="num text-[10px] ml-1" style={{ color: "var(--mute)" }}>全隊{st.slot.n}人</span>}
-                      </span>
-                    );
-                  })}
-                </div>
-              ))}
-            </div>
+            <>
+              <div className="flex flex-wrap gap-1.5 mb-2">
+                {recMonths.map(m => (
+                  <button key={m} onClick={() => setRecMonth(m)}
+                          className="btn-tactile px-2.5 py-1 rounded-full text-xs font-medium border-2"
+                          style={{ borderColor: m === curMonth ? "var(--accent-2)" : "var(--line)", background: m === curMonth ? "var(--accent-2)" : "var(--panel)", color: m === curMonth ? "#fff" : "var(--ink)" }}>
+                    {Number(m.slice(5, 7))}月
+                  </button>
+                ))}
+              </div>
+              <div className="text-xs mb-2" style={{ color: "var(--mute)" }}>
+                {Number(curMonth.slice(5, 7))} 月出席 <span className="num font-bold" style={{ color: "var(--ink)" }}>{monthHits}</span> 次
+              </div>
+              <div className="space-y-1.5">
+                {monthDays.map(ds => (
+                  <div key={ds} className="flex items-center gap-2 text-sm">
+                    <span className="num w-24 shrink-0 text-xs" style={{ color: "var(--ink-2)" }}>{fmtMD(ds)}</span>
+                    {["am", "pm"].map(per => {
+                      const t = slotText(ds, per);
+                      const st = slotState(ds, per);
+                      return (
+                        <span key={per} className="text-[12px] flex-1" style={{ color: t.col }}>
+                          {PER_ZH[per]} {t.txt}{st && st.tag === "add" && st.slot.a ? "（臨時）" : ""}
+                        </span>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+            </>
           )}
         </section>
 
