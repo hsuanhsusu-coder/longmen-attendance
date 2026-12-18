@@ -1178,6 +1178,15 @@ function AttendanceApp({ user }) {
   const [parentReqs, setParentReqs] = useState([]);                 // [{ id: email, changes }]
   const [parentViews, setParentViews] = useState({});               // { email: view }
   const [viewsLoaded, setViewsLoaded] = useState(false);
+  // 同時是員工又是家長的人：可在「點名管理」與「家長專區」之間切換（記住上次停留的那一邊）
+  const [viewMode, setViewModeState] = useState(() => {
+    try { return localStorage.getItem("longmen_view_mode") === "parent" ? "parent" : "staff"; } catch (e) { return "staff"; }
+  });
+  const setViewMode = (m) => {
+    setViewModeState(m);
+    try { localStorage.setItem("longmen_view_mode", m); } catch (e) {}
+    try { window.scrollTo(0, 0); } catch (e) {}
+  };
   const [parentSelf, setParentSelf] = useState(undefined);          // 非員工：自己的家長資料（undefined=載入中, null=沒有）
   const [todayTpe, setTodayTpe] = useState(tpeDateStr(0));
   const parentAdj = useMemo(() => buildAdjMap(parentReqs, parentBindings), [parentReqs, parentBindings]);
@@ -1838,6 +1847,13 @@ function AttendanceApp({ user }) {
     );
   }
 
+  // 員工同時被綁定為家長 → 可切到家長專區（畫面分流，不是權限分隔）
+  const myParentView = isApproved && !noAdminsYet && userEmail ? parentViews[userEmail] : null;
+  const canSwitchParent = !!(myParentView && (myParentView.children || []).length > 0);
+  if (canSwitchParent && viewMode === "parent") {
+    return <ParentApp user={user} view={myParentView} onSwitch={() => setViewMode("staff")} />;
+  }
+
   // Screenshot mode: render clean view only
   if (screenshotMode) {
     return (
@@ -1883,6 +1899,13 @@ function AttendanceApp({ user }) {
                 )}
                 <span className="hidden sm:inline">{user.displayName || user.email}</span>
               </div>
+              {canSwitchParent && (
+                <button onClick={() => setViewMode("parent")}
+                        className="btn-tactile flex items-center gap-1 px-2 py-1 rounded text-xs border font-medium"
+                        style={{ borderColor: "var(--accent-2)", background: "var(--accent-2)", color: "#fff" }}>
+                  👪 家長專區
+                </button>
+              )}
               <button onClick={() => signOut(auth)}
                       className="btn-tactile flex items-center gap-1 px-2 py-1 rounded text-xs border"
                       style={{ borderColor: "var(--line-strong)", color: "var(--ink-2)" }}>
@@ -7362,7 +7385,7 @@ const WEEKDAY_ZH = ["日", "一", "二", "三", "四", "五", "六"];
 const fmtMD = (ds) => { const d = fromDateStr(ds); return `${d.getMonth() + 1}/${d.getDate()}（${WEEKDAY_ZH[d.getDay()]}）`; };
 const PER_ZH = { am: "早訓", pm: "午訓" };
 
-function ParentApp({ user, view }) {
+function ParentApp({ user, view, onSwitch }) {
   const email = (user.email || "").toLowerCase();
   const children = view.children || [];
   const [sel, setSel] = useState(0);
@@ -7465,6 +7488,10 @@ function ParentApp({ user, view }) {
             <div className="display-cn text-lg" style={{ color: "var(--ink)" }}>龍門泳隊 · 家長專區</div>
             <div className="num text-[11px] truncate" style={{ color: "var(--mute)" }}>{user.email}</div>
           </div>
+          {onSwitch && (
+            <button onClick={onSwitch} className="btn-tactile px-3 py-1.5 rounded-md text-xs font-medium border-2"
+                    style={{ borderColor: "var(--accent-2)", color: "#fff", background: "var(--accent-2)" }}>⇄ 點名管理</button>
+          )}
           <button onClick={() => signOut(auth)} className="btn-tactile px-3 py-1.5 rounded-md text-xs border-2"
                   style={{ borderColor: "var(--line-strong)", color: "var(--ink-2)", background: "var(--panel)" }}>登出</button>
         </header>
