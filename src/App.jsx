@@ -936,7 +936,9 @@ const getVenue = (attendance, dateStr, period) => {
 
 // 取得某天某人的 sch 值（優先：當天快照 > 月鎖定快照 > 當前 roster.sch）
 // 這個函式讓「修改 roster.sch」不會影響已鎖定月份的歷史統計
-const getSch = (attendance, dateStr, person, idx) => {
+const slotPer = (idx) => (idx % 2 === 0 ? "am" : "pm");
+// 原始表定（不含家長臨時異動）
+const getSchBase = (attendance, dateStr, person, idx) => {
   const day = attendance?.[dateStr];
   // 1. 當天有 sch 快照（鎖定時寫入）
   if (day?.schSnapshot && day.schSnapshot[person.seq]) {
@@ -950,6 +952,22 @@ const getSch = (attendance, dateStr, person, idx) => {
   }
   // 3. fallback：當前 roster
   return person.sch?.[idx] === 1;
+};
+// 含家長臨時異動的「有效表定」：attendance[date].adj[am|pm][seq] = "leave"（臨時請假）| "add"（臨時出席）
+const getSch = (attendance, dateStr, person, idx) => {
+  const a = attendance?.[dateStr]?.adj?.[slotPer(idx)]?.[person.seq];
+  if (a === "leave") return false;
+  if (a === "add") return true;
+  return getSchBase(attendance, dateStr, person, idx);
+};
+// 真正改變了表定的臨時異動："leave" | "add" | null
+const getAdj = (attendance, dateStr, person, idx) => {
+  const a = attendance?.[dateStr]?.adj?.[slotPer(idx)]?.[person.seq];
+  if (a !== "leave" && a !== "add") return null;
+  const base = getSchBase(attendance, dateStr, person, idx);
+  if (a === "leave" && base) return "leave";
+  if (a === "add" && !base) return "add";
+  return null;
 };
 // 月份是否已鎖定
 const isMonthLocked = (attendance, monthStr) => {
@@ -1151,7 +1169,20 @@ function AttendanceApp({ user }) {
   // Derive current month from selectedDate (auto-rolls when month changes)
   const { Y, M } = monthFromDate(selectedDate);
   const [period, setPeriod] = useState("am");
-  const [attendance, setAttendanceLocal] = useState({});
+  const [attendanceRaw, setAttendanceLocal] = useState({});
+  const [attLoaded, setAttLoaded] = useState(false);
+  const [rosterLoaded, setRosterLoaded] = useState(false);
+  // 家長功能：綁定、家長登記、同步給家長的資料
+  const [parentBindings, setParentBindingsLocal] = useState({});   // { seq: [email,...] }
+  const [bindingsLoaded, setBindingsLoaded] = useState(false);
+  const [parentReqs, setParentReqs] = useState([]);                 // [{ id: email, changes }]
+  const [parentViews, setParentViews] = useState({});               // { email: view }
+  const [viewsLoaded, setViewsLoaded] = useState(false);
+  const [parentSelf, setParentSelf] = useState(undefined);          // 非員工：自己的家長資料（undefined=載入中, null=沒有）
+  const [todayTpe, setTodayTpe] = useState(tpeDateStr(0));
+  const parentAdj = useMemo(() => buildAdjMap(parentReqs, parentBindings), [parentReqs, parentBindings]);
+  // 疊上家長臨時異動後的出席資料（畫面與統計都用這份；寫回 Firestore 時仍用原始資料）
+  const attendance = useMemo(() => mergeParentAdj(attendanceRaw, parentAdj), [attendanceRaw, parentAdj]);
   const [roster, setRosterLocal] = useState(DEFAULT_ROSTER);
   const [config, setConfigLocal] = useState({ admins: [] });
   // 場地顯示名稱（主管理員可自訂）— 每次 render 先套用，下面的畫面才會用到新名稱
@@ -1178,8 +1209,19 @@ function AttendanceApp({ user }) {
   // 已刪除人員（畢業生等）— 供歷史月份統計使用,僅管理員訂閱
   const [deletedPersons, setDeletedPersons] = useState([]);
 
+  // 員工（主管理員／管理員／已核准訪客）或初始化階段才訂閱全隊資料；家長只讀自己的 parent_view
+  const _em = (user.email || "").toLowerCase();
+  const _staff = !!_em && (
+    (config.owner || "").toLowerCase() === _em ||
+    (config.admins || []).some(e => (e || "").toLowerCase() === _em) ||
+    (config.viewers || []).some(e => (e || "").toLowerCase() === _em)
+  );
+  const _noAdmins = !(config.owner || "") && (config.admins || []).length === 0;
+  const staffReady = configLoaded && (_staff || _noAdmins);
+
   // === Firestore real-time sync: attendance ===
   useEffect(() => {
+    if (!staffReady) return;
     const ref = doc(db, "teams", "longmen", "data", "attendance");
     const unsub = onSnapshot(
       ref,
@@ -1187,6 +1229,7 @@ function AttendanceApp({ user }) {
         if (snap.exists()) {
           setAttendanceLocal(snap.data().value || {});
         }
+        setAttLoaded(true);
         setSyncStatus("synced");
       },
       (err) => {
@@ -1195,22 +1238,24 @@ function AttendanceApp({ user }) {
       }
     );
     return unsub;
-  }, []);
+  }, [staffReady]);
 
   // === Firestore real-time sync: roster ===
   useEffect(() => {
+    if (!staffReady) return;
     const ref = doc(db, "teams", "longmen", "data", "roster");
     const unsub = onSnapshot(
       ref,
       (snap) => {
         if (snap.exists() && Array.isArray(snap.data().value)) {
           setRosterLocal(snap.data().value);
+          setRosterLoaded(true);
         }
       },
       (err) => console.error("Roster listen error:", err)
     );
     return unsub;
-  }, []);
+  }, [staffReady]);
 
   // === Firestore real-time sync: config (admin list) ===
   useEffect(() => {
@@ -1235,6 +1280,7 @@ function AttendanceApp({ user }) {
 
   // === Firestore real-time sync: swim_stats (比賽成績) ===
   useEffect(() => {
+    if (!staffReady) return;
     const ref = doc(db, "teams", "longmen", "data", "swim_stats");
     const unsub = onSnapshot(
       ref,
@@ -1256,7 +1302,7 @@ function AttendanceApp({ user }) {
       }
     );
     return unsub;
-  }, []);
+  }, [staffReady]);
 
   // setSwimStats wrapper：寫入 Firebase
   const setSwimStats = async (updater) => {
@@ -1296,6 +1342,72 @@ function AttendanceApp({ user }) {
     }, () => setDeletedPersons([]));
     return unsub;
   }, [isAdmin]);
+
+  // === 家長功能（員工端）：訂閱綁定、家長登記、已同步的家長資料 ===
+  useEffect(() => {
+    if (!isApproved) return;
+    const u1 = onSnapshot(doc(db, "teams", "longmen", "data", "parent_bindings"), (snap) => {
+      setParentBindingsLocal(snap.exists() ? (snap.data().value || {}) : {});
+      setBindingsLoaded(true);
+    }, () => setBindingsLoaded(true));
+    const u2 = onSnapshot(collection(db, "teams", "longmen", "parent_requests"), (snap) => {
+      setParentReqs(snap.docs.map(d => ({ id: d.id, changes: d.data().changes || {} })));
+    }, () => {});
+    const u3 = onSnapshot(collection(db, "teams", "longmen", "parent_view"), (snap) => {
+      const m = {};
+      snap.docs.forEach(d => { m[d.id] = d.data(); });
+      setParentViews(m);
+      setViewsLoaded(true);
+    }, () => setViewsLoaded(true));
+    return () => { u1(); u2(); u3(); };
+  }, [isApproved]);
+
+  // 家長綁定（主管理員在「管理」分頁編輯）
+  const setParentBindings = (nextValue) => {
+    setParentBindingsLocal(nextValue);
+    return setDoc(doc(db, "teams", "longmen", "data", "parent_bindings"), {
+      value: nextValue, updatedBy: user.email || user.uid, updatedAt: Date.now(),
+    });
+  };
+
+  // 台北時間跨日時更新（家長截止時間以台北時間 24:00 為準）
+  useEffect(() => {
+    const t = setInterval(() => setTodayTpe(p => { const n = tpeDateStr(0); return n === p ? p : n; }), 30000);
+    return () => clearInterval(t);
+  }, []);
+
+  // 管理員端：把「每位家長自己孩子的資料」同步成獨立文件（資料有變動才寫入）
+  const parentSyncReady = isAdmin && attLoaded && rosterLoaded && bindingsLoaded && viewsLoaded && configLoaded;
+  useEffect(() => {
+    if (!parentSyncReady) return;
+    const timer = setTimeout(async () => {
+      try {
+        const views = buildParentViews({ roster, attendance, bindings: parentBindings, config, today: todayTpe });
+        Object.keys(parentViews).forEach(email => {
+          if (!views[email] && (parentViews[email].children || []).length > 0) views[email] = emptyParentView(email);
+        });
+        for (const email of Object.keys(views)) {
+          const v = views[email];
+          if (parentViews[email]?.hash === v.hash) continue;
+          await setDoc(doc(db, "teams", "longmen", "parent_view", email), {
+            ...v, updatedAt: Date.now(), updatedBy: user.email || user.uid,
+          });
+        }
+      } catch (e) {
+        console.error("Parent view sync failed:", e);
+      }
+    }, 4000);
+    return () => clearTimeout(timer);
+  }, [parentSyncReady, roster, attendance, parentBindings, config.semester, config.venueNames, todayTpe, parentViews]);
+
+  // === 家長功能（家長端）：非員工時，讀取自己的家長資料 ===
+  useEffect(() => {
+    if (!configLoaded || isApproved || noAdminsYet || !userEmail) return;
+    const unsub = onSnapshot(doc(db, "teams", "longmen", "parent_view", userEmail), (snap) => {
+      setParentSelf(snap.exists() ? snap.data() : null);
+    }, () => setParentSelf(null));
+    return unsub;
+  }, [configLoaded, isApproved, noAdminsYet, userEmail]);
 
   // === 24 小時寬限期：判斷某個日期是否還可以被一般管理員修改 ===
   // 規則：訓練日當天的 23:59 之後鎖定，需主管理員才能改
@@ -1705,6 +1817,16 @@ function AttendanceApp({ user }) {
   // 如果尚未核准 (非 owner、admin、viewer) 且 config 已載入 → 顯示等候畫面
   // 例外：noAdminsYet 時不擋（讓初始化能進行）
   if (configLoaded && !noAdminsYet && !isApproved) {
+    if (parentSelf === undefined) {
+      return (
+        <div className="att-root w-full min-h-screen flex items-center justify-center">
+          <LoadingSpinner />
+        </div>
+      );
+    }
+    if (parentSelf && (parentSelf.children || []).length > 0) {
+      return <ParentApp user={user} view={parentSelf} />;
+    }
     return (
       <PendingApprovalScreen
         user={user}
@@ -1841,7 +1963,8 @@ function AttendanceApp({ user }) {
           {tab === "monthly" && (
             <MonthlyView attendance={attendance} setSelectedDate={setSelectedDate} setTab={setTab}
                          Y={Y} M={M} TRAINING_DAYS={TRAINING_DAYS} isAdmin={isAdmin}
-                         deletedPersons={deletedPersons} />
+                         deletedPersons={deletedPersons}
+                         config={config} setConfig={setConfig} isOwner={isOwner} logAction={logAction} />
           )}
           {tab === "manage" && (
             <ManagementView
@@ -1852,6 +1975,9 @@ function AttendanceApp({ user }) {
               isAdmin={isAdmin}
               noAdminsYet={noAdminsYet}
               logAction={logAction}
+              parentBindings={parentBindings}
+              setParentBindings={setParentBindings}
+              parentViews={parentViews}
             />
           )}
           {tab === "audit" && isOwner && (
@@ -2461,6 +2587,7 @@ function RollCallView({ selectedDate, setSelectedDate, period, setPeriod, attend
 
   const rows = useMemo(() => roster.map(p => {
     const scheduled = getSch(attendance, selectedDate, p, sessionIdx);
+    const adj = getAdj(attendance, selectedDate, p, sessionIdx);   // 家長臨時異動："leave" | "add" | null
     const actual = sessionAtt[p.seq] || null;
     const late = !!sessionLate[p.seq];
     const solo = !!sessionSolo[p.seq];
@@ -2473,8 +2600,8 @@ function RollCallView({ selectedDate, setSelectedDate, period, setPeriod, attend
     else if (!scheduled && actual === "present") status = "bonus";
     else if (!scheduled && actual === "absent") status = "confirmed_excused";
     else if (scheduled && !actual) status = "pending";
-    return { ...p, scheduled, actual, status, late, solo, dayHasSolo, note };
-  }), [sessionIdx, sessionAtt, sessionLate, sessionNotes, sessionSolo, dayAnyAmSolo, dayAnyPmSolo, roster]);
+    return { ...p, scheduled, adj, actual, status, late, solo, dayHasSolo, note };
+  }), [sessionIdx, sessionAtt, sessionLate, sessionNotes, sessionSolo, dayAnyAmSolo, dayAnyPmSolo, roster, attendance, selectedDate]);
 
   const stats = useMemo(() => ({
     scheduledTotal: rows.filter(r => r.scheduled).length,
@@ -2483,6 +2610,8 @@ function RollCallView({ selectedDate, setSelectedDate, period, setPeriod, attend
     noShow: rows.filter(r => r.status === "no_show").length,
     pending: rows.filter(r => r.status === "pending").length,
     bonus: rows.filter(r => r.status === "bonus").length,
+    adjLeave: rows.filter(r => r.adj === "leave").length,
+    adjAdd: rows.filter(r => r.adj === "add").length,
     totalRoster: rows.length,
   }), [rows]);
   // 實際到場 = 表定到 + 補訓到
@@ -3028,6 +3157,23 @@ function RollCallView({ selectedDate, setSelectedDate, period, setPeriod, attend
         </div>
       )}
 
+      {(stats.adjLeave > 0 || stats.adjAdd > 0) && (
+        <div className="flex flex-wrap gap-2">
+          {stats.adjLeave > 0 && (
+            <div className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm border"
+                 style={{ background: "var(--amber-bg)", borderColor: "var(--amber)", color: "#5C4810" }}>
+              <span className="font-medium">👪 家長臨時請假 <span className="num">{stats.adjLeave}</span> 位（不列入待點名）</span>
+            </div>
+          )}
+          {stats.adjAdd > 0 && (
+            <div className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm border"
+                 style={{ background: "var(--blue-bg)", borderColor: "var(--blue)", color: "var(--blue)" }}>
+              <span className="font-medium">👪 家長臨時出席 <span className="num">{stats.adjAdd}</span> 位（已列入待點名）</span>
+            </div>
+          )}
+        </div>
+      )}
+
       <section className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-1.5">
           {[
@@ -3224,11 +3370,11 @@ function CallRow({ m, mark, markLate, markSolo, setPersonNote, isYongyun, isAdmi
           <div className="flex items-center gap-1 mt-1 flex-wrap">
             <span className="text-[10px] sm:text-xs px-1.5 py-0.5 rounded font-medium"
                   style={{
-                    background: m.scheduled ? "var(--green)" : "transparent",
-                    color: m.scheduled ? "#fff" : "var(--mute)",
-                    border: `1px solid ${m.scheduled ? "var(--green)" : "var(--line-strong)"}`,
+                    background: m.adj === "add" ? "var(--blue)" : m.adj === "leave" ? "var(--amber-bg)" : m.scheduled ? "var(--green)" : "transparent",
+                    color: m.adj === "add" ? "#fff" : m.adj === "leave" ? "#5C4810" : m.scheduled ? "#fff" : "var(--mute)",
+                    border: `1px ${m.adj === "leave" ? "dashed" : "solid"} ${m.adj === "add" ? "var(--blue)" : m.adj === "leave" ? "var(--amber)" : m.scheduled ? "var(--green)" : "var(--line-strong)"}`,
                   }}>
-              {m.scheduled ? "● 表定出席" : "○ 表定不出席"}
+              {m.adj === "add" ? "＋ 臨時出席（家長）" : m.adj === "leave" ? "○ 臨時請假（家長）" : m.scheduled ? "● 表定出席" : "○ 表定不出席"}
             </span>
             {actualLabel && (
               <span className="text-[10px] sm:text-xs px-1.5 py-0.5 rounded font-medium"
@@ -3850,7 +3996,7 @@ function DailyRow({ m }) {
 }
 
 // ============ MONTHLY VIEW ============
-function MonthlyView({ attendance, setSelectedDate, setTab, Y, M, TRAINING_DAYS, isAdmin, deletedPersons }) {
+function MonthlyView({ attendance, setSelectedDate, setTab, Y, M, TRAINING_DAYS, isAdmin, deletedPersons, config, setConfig, isOwner, logAction }) {
   const { roster: currentRoster } = useRoster();
   // 歷史月份自動納入「該月還在隊、之後才畢業」的成員（僅管理員拿得到 deletedPersons）
   const roster = useMemo(
@@ -4125,6 +4271,11 @@ function MonthlyView({ attendance, setSelectedDate, setTab, Y, M, TRAINING_DAYS,
         ))}
       </section>
 
+      {/* 學期出席次數：每人出席 / 可練習總次數，對照每週最低 3 次 */}
+      <SemesterPracticeSection currentRoster={currentRoster} deletedPersons={deletedPersons}
+                               attendance={attendance} config={config} setConfig={setConfig}
+                               isOwner={isOwner} logAction={logAction} />
+
       {/* 日期區間統計（每天表定/實到人數） */}
       <RangeStatsSection currentRoster={currentRoster} deletedPersons={deletedPersons}
                          attendance={attendance} Y={Y} M={M} />
@@ -4138,6 +4289,360 @@ function MonthlyView({ attendance, setSelectedDate, setTab, Y, M, TRAINING_DAYS,
     </div>
   );
 }
+
+// === 學期出席次數 ===
+// 可練習總次數：學期區間內，每個「非停練」的早訓／午訓各算 1 次（含週六、週日；場地不限龍門／外練／其他）。
+//   週日只有行事曆開放（或已有點名）才算；已有人被點出席的場次，即使事後被設成停練也算進去。
+// 出席次數：該生在這些場次中被點「出席」的次數（遲到、補訓都算出席）。
+// 最低次數：學期總週數（無條件進位）× 每週 3 次；出席次數低於最低次數 → 紅字。
+const MIN_PER_WEEK = 3;
+const DEFAULT_SEMESTER = { start: "2026-08-31", end: "2027-01-20" };
+const semPct = (n, d) => (d > 0 ? `${Math.round(n / d * 1000) / 10}%` : "—");
+
+function SemesterPracticeSection({ currentRoster, deletedPersons, attendance, config, setConfig, isOwner, logAction }) {
+  const saved = (config?.semester?.start && config?.semester?.end) ? config.semester : DEFAULT_SEMESTER;
+  const [expanded, setExpanded] = useState(true);
+  const [startDate, setStartDate] = useState(saved.start);
+  const [endDate, setEndDate] = useState(saved.end);
+  const [onlyBelow, setOnlyBelow] = useState(false);
+  const [sortLow, setSortLow] = useState(false);
+  const [savedFlag, setSavedFlag] = useState(false);
+  useEffect(() => { setStartDate(saved.start); setEndDate(saved.end); }, [saved.start, saved.end]);
+
+  const spanDays = (startDate && endDate) ? Math.round((fromDateStr(endDate) - fromDateStr(startDate)) / 86400000) + 1 : 0;
+  const valid = spanDays >= 1 && spanDays <= 400;
+
+  const calc = useMemo(() => {
+    if (!valid) return null;
+    const s = fromDateStr(startDate), e = fromDateStr(endDate);
+    // 1) 所有可練習場次
+    const slots = [];
+    const cur = new Date(s);
+    while (cur <= e) {
+      const ds = toDateStr(cur);
+      if (!getDateInfo(ds, attendance).off) {
+        ["am", "pm"].forEach(per => {
+          const slot = attendance[ds]?.[per] || {};
+          const anyPresent = Object.values(slot).some(v => v === "present");
+          if (getVenue(attendance, ds, per) !== "closed" || anyPresent) slots.push({ per, slot });
+        });
+      }
+      cur.setDate(cur.getDate() + 1);
+    }
+    const amCount = slots.filter(x => x.per === "am").length;
+    // 2) 區間內曾在隊的人（含當時仍在隊的畢業生）
+    const bySeq = new Map();
+    let y = s.getFullYear(), m = s.getMonth();
+    while (y < e.getFullYear() || (y === e.getFullYear() && m <= e.getMonth())) {
+      withGraduated(currentRoster, deletedPersons, y, m).forEach(p => { if (!bySeq.has(p.seq)) bySeq.set(p.seq, p); });
+      m++; if (m > 11) { m = 0; y++; }
+    }
+    const people = [...bySeq.values()].sort((a, b) => a.seq - b.seq);
+    // 3) 週數與最低次數
+    const weeks = Math.ceil(spanDays / 7);
+    const min = weeks * MIN_PER_WEEK;
+    const total = slots.length;
+    const all = people.map(p => {
+      const att = slots.reduce((n, x) => n + (x.slot[p.seq] === "present" ? 1 : 0), 0);
+      return { p, att, below: att < min };
+    });
+    // 4) 至今進度（僅供參考，不影響紅字）
+    const today = toDateStr(new Date());
+    let elapsedWeeks = null;
+    if (today >= startDate && today <= endDate) {
+      elapsedWeeks = Math.ceil((Math.round((fromDateStr(today) - s) / 86400000) + 1) / 7);
+    }
+    return { total, amCount, pmCount: total - amCount, weeks, min, all, elapsedWeeks };
+  }, [valid, startDate, endDate, attendance, currentRoster, deletedPersons, spanDays]);
+
+  const rows = useMemo(() => {
+    if (!calc) return [];
+    let list = onlyBelow ? calc.all.filter(r => r.below) : [...calc.all];
+    if (sortLow) list = [...list].sort((a, b) => a.att - b.att || a.p.seq - b.p.seq);
+    return list;
+  }, [calc, onlyBelow, sortLow]);
+
+  const belowCount = calc ? calc.all.filter(r => r.below).length : 0;
+  const dirty = startDate !== saved.start || endDate !== saved.end;
+  const saveSemester = () => {
+    if (!isOwner || !valid || !dirty) return;
+    const before = { start: saved.start, end: saved.end };
+    const after = { start: startDate, end: endDate };
+    setConfig(prev => ({ ...prev, semester: after }));
+    logAction("set_semester", {
+      target: "config/semester", targetLabel: `學期區間：${before.start}～${before.end} → ${after.start}～${after.end}`,
+      before, after,
+    });
+    setSavedFlag(true);
+    setTimeout(() => setSavedFlag(false), 2500);
+  };
+
+  const exportSem = () => {
+    if (!calc) return;
+    const data = calc.all.map(r => ({
+      "序號": r.p.seq, "班級": r.p.cls, "座號": r.p.num, "姓名": r.p.name, "年級": GRADE_NAMES[r.p.grade],
+      "出席次數": r.att, "可練習總次數": calc.total, "出席率": semPct(r.att, calc.total),
+      "最低次數": calc.min, "未達最低": r.below ? "是" : "", "差距": r.below ? calc.min - r.att : 0,
+    }));
+    const ws = XLSX.utils.json_to_sheet(data, { origin: "A4" });
+    XLSX.utils.sheet_add_aoa(ws, [
+      [`學期出席次數　${startDate} ～ ${endDate}`],
+      [`可練習總次數 ${calc.total}（早訓 ${calc.amCount} + 午訓 ${calc.pmCount}）　共 ${calc.weeks} 週 × ${MIN_PER_WEEK} 次 ＝ 最低 ${calc.min} 次　未達最低 ${belowCount} 人`],
+    ], { origin: "A1" });
+    ws["!cols"] = [{ wch: 6 }, { wch: 6 }, { wch: 6 }, { wch: 10 }, { wch: 8 }, { wch: 10 }, { wch: 12 }, { wch: 9 }, { wch: 9 }, { wch: 9 }, { wch: 6 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "學期出席次數");
+    XLSX.writeFile(wb, `學期出席次數_${startDate}_${endDate}.xlsx`);
+  };
+
+  return (
+    <section className="rounded-2xl border-2 overflow-hidden"
+             style={{ background: "var(--panel)", borderColor: "var(--line)" }}>
+      <button onClick={() => setExpanded(!expanded)}
+              className="w-full flex items-center justify-between px-4 py-3 text-left">
+        <div className="flex items-center gap-2">
+          <Trophy size={16} strokeWidth={2.5} style={{ color: "var(--accent-2)" }} />
+          <span className="display-cn text-base" style={{ color: "var(--ink)" }}>🏊 學期出席次數</span>
+          <span className="text-[10px]" style={{ color: "var(--mute)" }}>出席 / 可練習總次數</span>
+        </div>
+        <span style={{ color: "var(--mute)" }}>{expanded ? "▲" : "▼"}</span>
+      </button>
+
+      {expanded && (
+        <div className="px-3 pb-3 sm:px-4 sm:pb-4">
+          <div className="flex items-center gap-2 flex-wrap mb-3">
+            <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)}
+                   className="num px-2 py-1.5 rounded-md border-2 text-sm"
+                   style={{ borderColor: "var(--line-strong)", background: "var(--bg)" }} />
+            <span style={{ color: "var(--mute)" }}>～</span>
+            <input type="date" value={endDate} onChange={e => setEndDate(e.target.value)}
+                   className="num px-2 py-1.5 rounded-md border-2 text-sm"
+                   style={{ borderColor: "var(--line-strong)", background: "var(--bg)" }} />
+            {isOwner && dirty && valid && (
+              <button onClick={saveSemester}
+                      className="btn-tactile px-3 py-1.5 rounded-md text-xs font-medium"
+                      style={{ background: "var(--green)", color: "#fff" }}>
+                儲存為本學期
+              </button>
+            )}
+            {savedFlag && <span className="text-xs" style={{ color: "var(--green)" }}>✓ 已儲存</span>}
+            <button onClick={exportSem} disabled={!calc}
+                    className="btn-tactile ml-auto px-3 py-1.5 rounded-md text-xs font-medium"
+                    style={{ background: calc ? "var(--ink)" : "var(--line)", color: calc ? "var(--bg)" : "var(--mute)" }}>
+              ⬇ 匯出
+            </button>
+          </div>
+
+          {!calc ? (
+            <div className="text-center py-4 text-sm" style={{ color: "var(--red)" }}>
+              {spanDays < 1 ? "結束日期不能早於開始日期" : "區間過長（最多 400 天）"}
+            </div>
+          ) : (
+            <>
+              <div className="rounded-xl p-3 mb-3 text-sm" style={{ background: "var(--panel-2)", color: "var(--ink-2)" }}>
+                <div>
+                  可練習 <b className="num" style={{ color: "var(--ink)" }}>{calc.total}</b> 次
+                  <span className="text-[11px]" style={{ color: "var(--mute)" }}>（早訓 {calc.amCount} ＋ 午訓 {calc.pmCount}，含週六日，場地不限）</span>
+                </div>
+                <div>
+                  共 <b className="num">{calc.weeks}</b> 週 × {MIN_PER_WEEK} ＝ 最低 <b className="num" style={{ color: "var(--red)" }}>{calc.min}</b> 次
+                  ・未達最低 <b className="num" style={{ color: belowCount > 0 ? "var(--red)" : "var(--green)" }}>{belowCount}</b> / {calc.all.length} 人
+                </div>
+                {calc.elapsedWeeks !== null && (
+                  <div className="text-[11px] mt-0.5" style={{ color: "var(--mute)" }}>
+                    學期進行到第 {calc.elapsedWeeks} 週，累計約應達 {Math.min(calc.elapsedWeeks * MIN_PER_WEEK, calc.min)} 次（僅供參考，紅字以整學期最低次數判斷）
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-3 mb-2 text-xs" style={{ color: "var(--ink-2)" }}>
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input type="checkbox" checked={onlyBelow} onChange={e => setOnlyBelow(e.target.checked)} />
+                  只看未達最低
+                </label>
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input type="checkbox" checked={sortLow} onChange={e => setSortLow(e.target.checked)} />
+                  出席少 → 多
+                </label>
+              </div>
+
+              <div className="overflow-x-auto rounded-lg border" style={{ borderColor: "var(--line)" }}>
+                <table className="w-full text-xs" style={{ borderCollapse: "collapse", minWidth: 380 }}>
+                  <thead>
+                    <tr style={{ background: "var(--ink)", color: "var(--bg)" }}>
+                      <th style={{ padding: "6px 8px", textAlign: "left" }}>姓名</th>
+                      <th style={{ padding: "6px 4px" }}>出席 / 總次數</th>
+                      <th style={{ padding: "6px 4px" }}>出席率</th>
+                      <th style={{ padding: "6px 8px", textAlign: "right" }}>距最低</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map(r => {
+                      const c = r.below ? "var(--red)" : "var(--ink)";
+                      return (
+                        <tr key={r.p.seq} style={{ borderTop: "1px solid var(--line)", background: r.below ? "var(--red-bg)" : "transparent" }}>
+                          <td style={{ padding: "6px 8px", color: c, fontWeight: r.below ? 700 : 500 }}>
+                            {r.p.name}
+                            <span className="num text-[10px] ml-1" style={{ color: "var(--mute)" }}>{r.p.cls}{r.p.num != null ? `-${r.p.num}` : ""}</span>
+                          </td>
+                          <td className="num" style={{ padding: "6px 4px", textAlign: "center", color: c, fontWeight: 700 }}>
+                            {r.att}/{calc.total}
+                          </td>
+                          <td className="num" style={{ padding: "6px 4px", textAlign: "center", color: c, fontWeight: r.below ? 700 : 400 }}>
+                            {semPct(r.att, calc.total)}
+                          </td>
+                          <td className="num" style={{ padding: "6px 8px", textAlign: "right", color: r.below ? "var(--red)" : "var(--green)", fontWeight: 700 }}>
+                            {r.below ? `差 ${calc.min - r.att}` : `+${r.att - calc.min}`}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {rows.length === 0 && (
+                      <tr><td colSpan={4} className="text-center py-4" style={{ color: "var(--mute)" }}>
+                        {onlyBelow ? "目前沒有人低於最低次數" : "沒有隊員資料"}
+                      </td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              <div className="text-[10px] mt-1.5" style={{ color: "var(--mute)" }}>
+                出席含遲到、補訓。可練習次數＝區間內每個非停練的早訓／午訓各算一次（週日需行事曆開放）。
+                {isOwner ? "學期起迄日改好後，按「儲存為本學期」，之後預設就是這個區間。" : ""}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+// ============ 家長功能：資料處理 ============
+const PARENT_AHEAD_DAYS = 7;       // 家長可調整：明天起連續 7 天（含明天）
+const PARENT_PAST_DAYS = 35;       // 家長端看得到的歷史天數
+const PARENT_FUTURE_DAYS = 14;     // 同步到家長端的未來天數（>= 7，留緩衝）
+// 台北時間的日期字串（家長截止時間一律以台北時間 24:00 為準，不受手機時區影響）
+const tpeDateStr = (offsetDays = 0) =>
+  new Date(Date.now() + 8 * 3600 * 1000 + offsetDays * 86400000).toISOString().slice(0, 10);
+const addDaysStr = (ds, n) => { const d = fromDateStr(ds); d.setDate(d.getDate() + n); return toDateStr(d); };
+const parentWindow = () => Array.from({ length: PARENT_AHEAD_DAYS }, (_, i) => tpeDateStr(i + 1));
+const hashStr = (str) => { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + "_" + str.length; };
+
+// 家長登記 → { 日期: { am: {seq: "leave"|"add"}, pm: {...} } }；只認已綁定該隊員的家長信箱
+const buildAdjMap = (reqDocs, bindings) => {
+  const out = {};
+  (reqDocs || []).forEach(rd => {
+    const email = String(rd.id || "").toLowerCase();
+    const ch = rd.changes || {};
+    Object.keys(ch).forEach(ds => {
+      const bySeq = ch[ds] || {};
+      Object.keys(bySeq).forEach(sk => {
+        const bound = (bindings?.[sk] || []).map(e => String(e).toLowerCase());
+        if (!bound.includes(email)) return;
+        ["am", "pm"].forEach(per => {
+          const v = bySeq[sk]?.[per];
+          if (v === "leave" || v === "add") {
+            out[ds] = out[ds] || { am: {}, pm: {} };
+            out[ds][per][sk] = v;
+          }
+        });
+      });
+    });
+  });
+  return out;
+};
+// 把臨時異動疊到 attendance 上（只在記憶體中，不會寫回 Firestore 的出席資料）
+const mergeParentAdj = (att, adjMap) => {
+  const dates = Object.keys(adjMap || {});
+  if (dates.length === 0) return att;
+  const out = { ...att };
+  dates.forEach(ds => { out[ds] = { ...(att[ds] || {}), adj: adjMap[ds] }; });
+  return out;
+};
+// 學期內所有可練習場次（與「學期出席次數」同一套規則）
+const semesterSlots = (attendance, startDate, endDate) => {
+  const slots = [];
+  const cur = fromDateStr(startDate), e = fromDateStr(endDate);
+  while (cur <= e) {
+    const ds = toDateStr(cur);
+    if (!getDateInfo(ds, attendance).off) {
+      ["am", "pm"].forEach(per => {
+        const slot = attendance[ds]?.[per] || {};
+        const anyPresent = Object.values(slot).some(v => v === "present");
+        if (getVenue(attendance, ds, per) !== "closed" || anyPresent) slots.push({ ds, per, slot });
+      });
+    }
+    cur.setDate(cur.getDate() + 1);
+  }
+  return slots;
+};
+const slotCode = (att, ds, per, seq) => {
+  const day = att?.[ds];
+  const v = day?.[per]?.[seq];
+  if (v === "present") return day?.[`${per}_late`]?.[seq] ? "l" : "p";
+  if (v === "absent") return "x";
+  return "";
+};
+const emptyParentView = (email) => ({ email, seqs: [], children: [], team: {}, sem: {}, today: "", hash: "empty" });
+// 為每位已綁定的家長產生「只含自己孩子」的資料（家長端只讀這份，讀不到全隊資料）
+const buildParentViews = ({ roster, attendance, bindings, config, today }) => {
+  const sem = (config?.semester?.start && config?.semester?.end) ? config.semester : DEFAULT_SEMESTER;
+  const spanDays = Math.round((fromDateStr(sem.end) - fromDateStr(sem.start)) / 86400000) + 1;
+  const okSem = spanDays >= 1 && spanDays <= 400;
+  const slots = okSem ? semesterSlots(attendance, sem.start, sem.end) : [];
+  const weeks = okSem ? Math.ceil(spanDays / 7) : 0;
+  const min = weeks * MIN_PER_WEEK;
+  // 全隊概況（只有彙總數字，沒有個人資料）
+  const rolled = slots.filter(x => Object.keys(x.slot).length > 0);
+  let teamPresent = 0;
+  rolled.forEach(x => { teamPresent += Object.values(x.slot).filter(v => v === "present").length; });
+  const team = { rolled: rolled.length, avg: rolled.length ? Math.round(teamPresent / rolled.length) : 0, rosterN: roster.length };
+  const dayList = [];
+  for (let i = -PARENT_PAST_DAYS; i <= PARENT_FUTURE_DAYS; i++) dayList.push(addDaysStr(today, i));
+  const bySeq = new Map(roster.map(p => [String(p.seq), p]));
+  const byEmail = {};
+  Object.keys(bindings || {}).forEach(sk => {
+    (bindings[sk] || []).forEach(e => {
+      const em = String(e || "").trim().toLowerCase();
+      if (!em) return;
+      (byEmail[em] = byEmail[em] || []).push(Number(sk));
+    });
+  });
+  const out = {};
+  Object.keys(byEmail).sort().forEach(email => {
+    const children = [];
+    byEmail[email].sort((a, b) => a - b).forEach(seq => {
+      const p = bySeq.get(String(seq));
+      if (!p) return;
+      const att = slots.reduce((n, x) => n + (x.slot[seq] === "present" ? 1 : 0), 0);
+      const days = {};
+      dayList.forEach(ds => {
+        const info = getDateInfo(ds, attendance);
+        if (info.off) { days[ds] = { o: 1 }; return; }
+        const d = {};
+        ["am", "pm"].forEach(per => {
+          const idx = per === "am" ? info.amIdx : info.pmIdx;
+          const venue = getVenue(attendance, ds, per);
+          const closed = venue === "closed";
+          const slot = attendance?.[ds]?.[per] || {};
+          d[per] = {
+            c: closed ? 1 : 0,
+            v: closed ? "" : vLabel(venue, ds, per),
+            s: getSchBase(attendance, ds, p, idx) ? 1 : 0,
+            a: slotCode(attendance, ds, per, seq),
+            j: getAdj(attendance, ds, p, idx) || "",
+            n: Object.values(slot).filter(v => v === "present").length,
+          };
+        });
+        days[ds] = d;
+      });
+      children.push({ seq, name: p.name, grade: p.grade, stats: { att, total: slots.length, min, weeks }, days });
+    });
+    const body = { children, team, sem: { start: sem.start, end: sem.end }, today };
+    out[email] = { email, seqs: children.map(c => c.seq), ...body, hash: hashStr(JSON.stringify(body)) };
+  });
+  return out;
+};
 
 // === 日期區間統計：每天的登記（表定）與實際出席人數 ===
 function RangeStatsSection({ currentRoster, deletedPersons, attendance, Y, M }) {
@@ -6533,6 +7038,9 @@ function PendingApprovalScreen({ user, config, setConfig, isPending, ownerEmail 
                 <div className="text-xs leading-relaxed" style={{ color: "var(--accent-2)" }}>
                   🔒 此系統僅限授權人員存取。請填寫資料以申請存取權限。
                 </div>
+                <div className="text-[11px] leading-relaxed mt-1.5" style={{ color: "var(--accent-2)" }}>
+                  👪 若您是隊員家長，不需要申請，請直接聯絡教練，把這個 Google 信箱（{user.email}）綁定給您的孩子，之後重新登入即可。
+                </div>
               </div>
 
               <div className="mb-3">
@@ -6582,6 +7090,383 @@ function PendingApprovalScreen({ user, config, setConfig, isPending, ownerEmail 
   );
 }
 
+// ============ 家長綁定（主管理員）============
+function ParentBindingSection({ roster, bindings, setBindings, parentViews, logAction }) {
+  const [open, setOpen] = useState(false);
+  const [drafts, setDrafts] = useState({});
+  const [bulk, setBulk] = useState("");
+  const [msg, setMsg] = useState("");
+  const people = useMemo(() => [...roster].sort((a, b) =>
+    (b.grade - a.grade) || ((a.cls || 0) - (b.cls || 0)) || ((a.num || 0) - (b.num || 0)) || (a.seq - b.seq)), [roster]);
+  const isEmail = (x) => /^[^\s@,;，]+@[^\s@,;，]+\.[^\s@,;，]+$/.test(x);
+  const norm = (x) => String(x || "").trim().toLowerCase();
+  const bound = (seq) => bindings[seq] || [];
+  const totalBound = Object.values(bindings).reduce((n, a) => n + (a || []).length, 0);
+
+  const save = async (next, label) => {
+    const clean = {};
+    Object.keys(next).forEach(k => {
+      const arr = Array.from(new Set((next[k] || []).map(norm).filter(Boolean)));
+      if (arr.length) clean[k] = arr;
+    });
+    try {
+      await setBindings(clean);
+      logAction("set_parent_bindings", { target: "data/parent_bindings", targetLabel: label });
+      setMsg("✓ 已儲存"); setTimeout(() => setMsg(""), 2500);
+      return true;
+    } catch (e) {
+      console.error(e); setMsg("儲存失敗，請稍後再試"); return false;
+    }
+  };
+  const addEmail = async (p) => {
+    const em = norm(drafts[p.seq]);
+    if (!isEmail(em)) { setMsg("信箱格式不正確"); return; }
+    if (bound(p.seq).includes(em)) { setDrafts(d => ({ ...d, [p.seq]: "" })); return; }
+    const ok = await save({ ...bindings, [p.seq]: [...bound(p.seq), em] }, `綁定家長信箱 - ${p.name}`);
+    if (ok) setDrafts(d => ({ ...d, [p.seq]: "" }));
+  };
+  const removeEmail = (p, em) => {
+    save({ ...bindings, [p.seq]: bound(p.seq).filter(e => e !== em) }, `移除家長信箱 - ${p.name}`);
+  };
+
+  // 批次：每行「姓名, 信箱」或「座號, 信箱」（同名請改用座號；一位家長多個孩子就寫多行）
+  const bulkPlan = useMemo(() => {
+    const lines = bulk.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    const ok = [], bad = [];
+    lines.forEach(line => {
+      const m = line.match(/[^\s,;，\t]+@[^\s,;，\t]+/);
+      const email = m ? norm(m[0]) : "";
+      const key = line.replace(m ? m[0] : "", "").replace(/[,;，\t]/g, " ").trim();
+      if (!email || !isEmail(email) || !key) { bad.push({ line, why: "格式不符" }); return; }
+      let hit = null;
+      if (/^\d+$/.test(key)) hit = roster.filter(p => String(p.seq) === key);
+      else hit = roster.filter(p => p.name === key);
+      if (hit.length === 1) ok.push({ p: hit[0], email });
+      else bad.push({ line, why: hit.length === 0 ? "找不到這位隊員" : "有同名，請改用序號" });
+    });
+    return { ok, bad };
+  }, [bulk, roster]);
+  const applyBulk = async () => {
+    if (bulkPlan.ok.length === 0) return;
+    const next = { ...bindings };
+    bulkPlan.ok.forEach(({ p, email }) => { next[p.seq] = Array.from(new Set([...(next[p.seq] || []), email])); });
+    const ok = await save(next, `批次綁定家長信箱（${bulkPlan.ok.length} 筆）`);
+    if (ok) setBulk("");
+  };
+
+  return (
+    <section className="rounded-2xl border-2 overflow-hidden" style={{ background: "var(--panel)", borderColor: "var(--line)" }}>
+      <button onClick={() => setOpen(!open)} className="w-full flex items-center justify-between px-4 py-3 text-left">
+        <div className="flex items-center gap-2">
+          <span className="display-cn text-base" style={{ color: "var(--ink)" }}>👪 家長綁定</span>
+          <span className="text-[10px]" style={{ color: "var(--mute)" }}>已綁定 {totalBound} 個信箱</span>
+        </div>
+        <span style={{ color: "var(--mute)" }}>{open ? "▲" : "▼"}</span>
+      </button>
+      {open && (
+        <div className="px-3 pb-4 sm:px-4 space-y-3">
+          <div className="text-[11px] leading-relaxed" style={{ color: "var(--mute)" }}>
+            填入家長的 Google 信箱後，家長用該帳號登入就會進入「家長專區」，只看得到自己孩子的出席，
+            並可調整明天起 7 天的出席。一位家長有多個孩子，在每個孩子都填同一個信箱即可。
+          </div>
+          {msg && <div className="text-xs" style={{ color: msg.startsWith("✓") ? "var(--green)" : "var(--red)" }}>{msg}</div>}
+
+          <div className="rounded-lg border p-2.5" style={{ borderColor: "var(--line)", background: "var(--bg)" }}>
+            <div className="text-[11px] font-medium mb-1" style={{ color: "var(--ink-2)" }}>批次貼上（每行：姓名或序號，信箱）</div>
+            <textarea value={bulk} onChange={e => setBulk(e.target.value)} rows={3}
+                      placeholder={"選手01, parent1@gmail.com\n12, parent2@gmail.com"}
+                      className="w-full px-2 py-1.5 rounded-md border text-xs num"
+                      style={{ borderColor: "var(--line-strong)", background: "var(--panel)" }} />
+            {bulk.trim() && (
+              <div className="mt-1.5 text-xs flex flex-wrap items-center gap-2">
+                <span style={{ color: "var(--green)" }}>可綁定 {bulkPlan.ok.length} 筆</span>
+                {bulkPlan.bad.length > 0 && <span style={{ color: "var(--red)" }}>無法辨識 {bulkPlan.bad.length} 行：{bulkPlan.bad.slice(0, 3).map(b => `「${b.line}」${b.why}`).join("、")}</span>}
+                <button onClick={applyBulk} disabled={bulkPlan.ok.length === 0}
+                        className="btn-tactile ml-auto px-3 py-1 rounded-md text-xs font-medium"
+                        style={{ background: bulkPlan.ok.length ? "var(--green)" : "var(--line)", color: bulkPlan.ok.length ? "#fff" : "var(--mute)" }}>
+                  套用
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-1.5">
+            {people.map(p => (
+              <div key={p.seq} className="rounded-lg border px-2.5 py-2" style={{ borderColor: "var(--line)" }}>
+                <div className="flex items-baseline gap-2">
+                  <span className="num text-[10px]" style={{ color: "var(--mute)" }}>{pad(p.seq)}</span>
+                  <span className="text-sm font-medium" style={{ color: "var(--ink)" }}>{p.name}</span>
+                  <span className="num text-[10px]" style={{ color: "var(--mute)" }}>{p.cls}-{pad(p.num)}</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5 mt-1">
+                  {bound(p.seq).map(em => (
+                    <span key={em} className="text-[11px] px-1.5 py-0.5 rounded flex items-center gap-1"
+                          style={{ background: "var(--panel-2)", border: "1px solid var(--line-strong)" }}>
+                      <span className="num">{em}</span>
+                      {parentViews[em] && (parentViews[em].seqs || []).includes(p.seq)
+                        ? <span title="已同步到家長端" style={{ color: "var(--green)" }}>✓</span>
+                        : <span title="尚未同步（管理員開啟點名簿後會自動同步）" style={{ color: "var(--amber)" }}>…</span>}
+                      <button onClick={() => removeEmail(p, em)} className="font-bold" style={{ color: "var(--red)" }} title="移除">×</button>
+                    </span>
+                  ))}
+                </div>
+                <div className="flex gap-1.5 mt-1.5">
+                  <input type="email" value={drafts[p.seq] || ""} placeholder="家長 Google 信箱"
+                         onChange={e => setDrafts(d => ({ ...d, [p.seq]: e.target.value }))}
+                         onKeyDown={e => { if (e.key === "Enter") addEmail(p); }}
+                         className="flex-1 min-w-0 px-2 py-1 rounded-md border text-xs num"
+                         style={{ borderColor: "var(--line-strong)", background: "var(--bg)" }} />
+                  <button onClick={() => addEmail(p)} disabled={!(drafts[p.seq] || "").trim()}
+                          className="btn-tactile px-2.5 py-1 rounded-md text-xs font-medium"
+                          style={{ background: (drafts[p.seq] || "").trim() ? "var(--ink)" : "var(--line)", color: (drafts[p.seq] || "").trim() ? "var(--bg)" : "var(--mute)" }}>
+                    ＋ 綁定
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+// ============ 家長專區 ============
+const WEEKDAY_ZH = ["日", "一", "二", "三", "四", "五", "六"];
+const fmtMD = (ds) => { const d = fromDateStr(ds); return `${d.getMonth() + 1}/${d.getDate()}（${WEEKDAY_ZH[d.getDay()]}）`; };
+const PER_ZH = { am: "早訓", pm: "午訓" };
+
+function ParentApp({ user, view }) {
+  const email = (user.email || "").toLowerCase();
+  const children = view.children || [];
+  const [sel, setSel] = useState(0);
+  const [reqChanges, setReqChanges] = useState({});
+  const [today, setToday] = useState(tpeDateStr(0));
+  const [busy, setBusy] = useState("");
+  const [err, setErr] = useState("");
+
+  useEffect(() => {
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = "https://fonts.googleapis.com/css2?family=Anton&family=JetBrains+Mono:wght@400;500;700&family=Noto+Sans+TC:wght@300;400;500;700;900&display=swap";
+    document.head.appendChild(link);
+    const style = document.createElement("style");
+    style.innerHTML = CSS;
+    document.head.appendChild(style);
+    return () => {
+      try { document.head.removeChild(link); } catch (e) {}
+      try { document.head.removeChild(style); } catch (e) {}
+    };
+  }, []);
+  useEffect(() => {
+    const t = setInterval(() => setToday(p => { const n = tpeDateStr(0); return n === p ? p : n; }), 30000);
+    return () => clearInterval(t);
+  }, []);
+  useEffect(() => {
+    const unsub = onSnapshot(doc(db, "teams", "longmen", "parent_requests", email), (snap) => {
+      setReqChanges(snap.exists() ? (snap.data().changes || {}) : {});
+    }, () => {});
+    return unsub;
+  }, [email]);
+
+  const child = children[Math.min(sel, children.length - 1)];
+  const win = useMemo(() => parentWindow(), [today]);
+  const days = child.days || {};
+
+  // 單一時段的有效狀態：{ s: 原表定, eff: 實際是否出席, tag: "leave"|"add"|null }
+  const slotState = (ds, per) => {
+    const slot = days[ds]?.[per];
+    if (!slot) return null;
+    const rv = reqChanges?.[ds]?.[child.seq]?.[per];
+    const adjRaw = rv !== undefined ? ((rv === "leave" || rv === "add") ? rv : null) : (slot.j || null);
+    const tag = (adjRaw === "leave" && slot.s === 1) ? "leave" : (adjRaw === "add" && slot.s === 0) ? "add" : null;
+    const eff = slot.s === 1 ? (tag === "leave" ? 0 : 1) : (tag === "add" ? 1 : 0);
+    return { slot, eff, tag };
+  };
+
+  const setSlot = async (ds, per, value) => {
+    if (!win.includes(ds)) return;
+    setErr(""); setBusy(`${ds}${per}`);
+    try {
+      await setDoc(doc(db, "teams", "longmen", "parent_requests", email), {
+        email,
+        changes: { [ds]: { [child.seq]: { [per]: value } } },
+        updatedAt: serverTimestamp(),
+      }, { merge: true });
+    } catch (e) {
+      console.error(e);
+      setErr("儲存失敗：可能已超過修改時間（前一天 24:00 截止），或網路不穩，請重新整理後再試。");
+    }
+    setBusy("");
+  };
+  const toggle = (ds, per) => {
+    const st = slotState(ds, per);
+    if (!st || st.slot.c) return;
+    if (st.slot.s === 1) setSlot(ds, per, st.eff ? "leave" : null);
+    else setSlot(ds, per, st.eff ? null : "add");
+  };
+
+  const stt = child.stats || { att: 0, total: 0, min: 0, weeks: 0 };
+  const below = stt.att < stt.min;
+  const team = view.team || {};
+  const pastDays = [];
+  for (let i = 0; i < 14; i++) {
+    const ds = addDaysStr(today, -i);
+    if (days[ds] && !days[ds].o) pastDays.push(ds);
+  }
+
+  const card = { background: "var(--panel)", borderColor: "var(--line)" };
+
+  return (
+    <div className="att-root w-full min-h-screen">
+      <div className="max-w-xl mx-auto px-3 sm:px-4 py-5 space-y-4">
+        <header className="flex items-center gap-3">
+          <TeamBadge size={44} />
+          <div className="flex-1 min-w-0">
+            <div className="display-cn text-lg" style={{ color: "var(--ink)" }}>龍門泳隊 · 家長專區</div>
+            <div className="num text-[11px] truncate" style={{ color: "var(--mute)" }}>{user.email}</div>
+          </div>
+          <button onClick={() => signOut(auth)} className="btn-tactile px-3 py-1.5 rounded-md text-xs border-2"
+                  style={{ borderColor: "var(--line-strong)", color: "var(--ink-2)", background: "var(--panel)" }}>登出</button>
+        </header>
+
+        {children.length > 1 && (
+          <div className="flex gap-2 flex-wrap">
+            {children.map((c, i) => (
+              <button key={c.seq} onClick={() => setSel(i)}
+                      className="btn-tactile px-3 py-1.5 rounded-full text-sm font-medium border-2"
+                      style={{ borderColor: i === sel ? "var(--accent-2)" : "var(--line)", background: i === sel ? "var(--accent-2)" : "var(--panel)", color: i === sel ? "#fff" : "var(--ink)" }}>
+                {c.name}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* 學期出席 */}
+        <section className="rounded-2xl border-2 p-4" style={card}>
+          <div className="flex items-baseline justify-between">
+            <div className="display-cn text-base" style={{ color: "var(--ink)" }}>{child.name} 的學期出席</div>
+            <div className="num text-[10px]" style={{ color: "var(--mute)" }}>{view.sem?.start} ～ {view.sem?.end}</div>
+          </div>
+          <div className="flex items-end gap-3 mt-2">
+            <div className="num text-4xl font-bold" style={{ color: below ? "var(--red)" : "var(--green)" }}>
+              {stt.att}<span className="text-xl" style={{ color: "var(--mute)" }}>/{stt.total}</span>
+            </div>
+            <div className="num text-lg pb-1" style={{ color: below ? "var(--red)" : "var(--green)" }}>{semPct(stt.att, stt.total)}</div>
+          </div>
+          <div className="text-xs mt-1.5" style={{ color: below ? "var(--red)" : "var(--mute)" }}>
+            每週至少 {MIN_PER_WEEK} 次，本學期共 {stt.weeks} 週，最低 {stt.min} 次
+            {below ? `（目前差 ${stt.min - stt.att} 次）` : "　✓ 已達標"}
+          </div>
+        </section>
+
+        {/* 全隊概況 */}
+        {team.rolled > 0 && (
+          <section className="rounded-2xl border-2 p-4" style={card}>
+            <div className="display-cn text-base mb-1" style={{ color: "var(--ink)" }}>全隊概況</div>
+            <div className="text-sm" style={{ color: "var(--ink-2)" }}>
+              已點名 <span className="num font-bold">{team.rolled}</span> 場，平均每場實到
+              <span className="num font-bold"> {team.avg} </span>人 / 在隊
+              <span className="num font-bold"> {team.rosterN} </span>人，
+              平均出席率 <span className="num font-bold">{team.rosterN ? Math.round(team.avg / team.rosterN * 100) : 0}%</span>
+            </div>
+          </section>
+        )}
+
+        {/* 未來一週調整 */}
+        <section className="rounded-2xl border-2 p-4" style={card}>
+          <div className="display-cn text-base" style={{ color: "var(--ink)" }}>未來 7 天出席（可調整）</div>
+          <div className="text-[11px] mt-0.5 mb-2" style={{ color: "var(--mute)" }}>
+            點一下時段即可切換。每一天的修改截止時間是「前一天晚上 24:00」，之後就不能再改。
+          </div>
+          <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] mb-3" style={{ color: "var(--ink-2)" }}>
+            <span><span style={{ color: "var(--green)" }}>●</span> 表定出席</span>
+            <span><span style={{ color: "var(--blue)" }}>＋</span> 臨時出席</span>
+            <span><span style={{ color: "var(--amber)" }}>○</span> 臨時請假</span>
+            <span><span style={{ color: "var(--mute)" }}>○</span> 未排課</span>
+          </div>
+          {err && <div className="text-xs mb-2" style={{ color: "var(--red)" }}>{err}</div>}
+          <div className="space-y-2">
+            {win.map(ds => {
+              const day = days[ds];
+              return (
+                <div key={ds} className="rounded-xl border px-3 py-2" style={{ borderColor: "var(--line)" }}>
+                  <div className="text-sm font-medium mb-1.5" style={{ color: "var(--ink)" }}>
+                    {fmtMD(ds)}{ds === tpeDateStr(1) && <span className="text-[10px] ml-2" style={{ color: "var(--amber)" }}>今晚 24:00 截止</span>}
+                  </div>
+                  {!day ? (
+                    <div className="text-xs" style={{ color: "var(--mute)" }}>資料尚未更新，請稍後再看</div>
+                  ) : day.o ? (
+                    <div className="text-xs" style={{ color: "var(--mute)" }}>當日無訓練</div>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-2">
+                      {["am", "pm"].map(per => {
+                        const st = slotState(ds, per);
+                        const c = st.slot.c;
+                        let label, bg, fg, bd;
+                        if (c) { label = "停練"; bg = "transparent"; fg = "var(--mute)"; bd = "var(--line)"; }
+                        else if (st.tag === "add") { label = "＋ 臨時出席"; bg = "var(--blue)"; fg = "#fff"; bd = "var(--blue)"; }
+                        else if (st.tag === "leave") { label = "○ 臨時請假"; bg = "var(--amber-bg)"; fg = "#5C4810"; bd = "var(--amber)"; }
+                        else if (st.slot.s === 1) { label = "● 表定出席"; bg = "var(--green)"; fg = "#fff"; bd = "var(--green)"; }
+                        else { label = "○ 未排課"; bg = "transparent"; fg = "var(--mute)"; bd = "var(--line-strong)"; }
+                        return (
+                          <button key={per} onClick={() => toggle(ds, per)} disabled={!!c || busy === `${ds}${per}`}
+                                  className="btn-tactile rounded-lg border-2 px-2 py-2 text-left"
+                                  style={{ background: bg, color: fg, borderColor: bd, opacity: busy === `${ds}${per}` ? 0.6 : 1 }}>
+                            <div className="text-[11px] opacity-80">{PER_ZH[per]}{!c && st.slot.v ? `・${st.slot.v}` : ""}</div>
+                            <div className="text-sm font-bold">{label}</div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* 近期紀錄 */}
+        <section className="rounded-2xl border-2 p-4" style={card}>
+          <div className="display-cn text-base mb-2" style={{ color: "var(--ink)" }}>近 14 天紀錄</div>
+          {pastDays.length === 0 ? (
+            <div className="text-xs" style={{ color: "var(--mute)" }}>目前沒有紀錄</div>
+          ) : (
+            <div className="space-y-1.5">
+              {pastDays.map(ds => (
+                <div key={ds} className="flex items-center gap-2 text-sm">
+                  <span className="num w-24 shrink-0 text-xs" style={{ color: "var(--ink-2)" }}>{fmtMD(ds)}</span>
+                  {["am", "pm"].map(per => {
+                    const st = slotState(ds, per);
+                    if (!st || st.slot.c) return <span key={per} className="text-[11px] flex-1" style={{ color: "var(--mute)" }}>{PER_ZH[per]} 停練</span>;
+                    const a = st.slot.a;
+                    let txt = "—", col = "var(--mute)";
+                    if (a === "p") { txt = "✓ 出席"; col = "var(--green)"; }
+                    else if (a === "l") { txt = "✓ 遲到"; col = "#E07B30"; }
+                    else if (a === "x") { if (st.eff) { txt = "✗ 未到"; col = "var(--red)"; } else { txt = "請假"; col = "var(--mute)"; } }
+                    else if (st.tag === "leave") { txt = "臨時請假"; col = "var(--amber)"; }
+                    else if (st.eff) { txt = "待記錄"; col = "var(--mute)"; }
+                    return (
+                      <span key={per} className="text-[12px] flex-1" style={{ color: col }}>
+                        {PER_ZH[per]} {txt}{st.tag === "add" && a ? "（臨時）" : ""}
+                        {st.slot.n > 0 && <span className="num text-[10px] ml-1" style={{ color: "var(--mute)" }}>全隊{st.slot.n}人</span>}
+                      </span>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <div className="text-center text-[10px] tk-l" style={{ color: "var(--mute)" }}>
+          資料由教練點名後自動更新{view.updatedAt ? `（最近更新 ${new Date(view.updatedAt).toLocaleString("zh-TW", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}）` : ""}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function LoadingSpinner() {
   return (
     <div className="flex flex-col items-center gap-3">
@@ -6616,7 +7501,7 @@ function SyncStatusBadge({ status, lastSaveTime }) {
 }
 
 // ============ MANAGEMENT VIEW ============
-function ManagementView({ user, config, setConfig, isOwner, isAdmin, noAdminsYet, logAction }) {
+function ManagementView({ user, config, setConfig, isOwner, isAdmin, noAdminsYet, logAction, parentBindings, setParentBindings, parentViews }) {
   const { roster, setRoster } = useRoster();
   const [editingPerson, setEditingPerson] = useState(null);
   const [editingSch, setEditingSch] = useState(null);
@@ -6914,6 +7799,12 @@ function ManagementView({ user, config, setConfig, isOwner, isAdmin, noAdminsYet
       {/* 場地名稱（主管理員） */}
       {isOwner && (
         <VenueNameSection config={config} setConfig={setConfig} logAction={logAction} />
+      )}
+
+      {/* 家長綁定（主管理員） */}
+      {isOwner && (
+        <ParentBindingSection roster={roster} bindings={parentBindings || {}} setBindings={setParentBindings}
+                              parentViews={parentViews || {}} logAction={logAction} />
       )}
 
       {/* Admin section */}
