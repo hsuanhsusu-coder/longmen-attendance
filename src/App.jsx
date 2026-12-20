@@ -152,7 +152,12 @@ const yyName = (ds, per) => dayVName(ds, per) || yyRuleName(ds) || VENUE_RULES.d
 // 某場地在某天（某時段）的顯示名稱
 const vLabel = (id, ds, per) => {
   if (id === "yongyun") return yyName(ds, per);
-  if (id === "other") return dayVName(ds, per) || VENUES.other.label;
+  if (id === "other") {
+    const n = dayVName(ds, per);
+    if (n) return n;
+    const r = yyRuleName(ds);   // 區間規則命名的免費外練場地（師大、松運）
+    return (r && FREE_EXT_NAMES.includes(r)) ? r : VENUES.other.label;
+  }
   return VENUES[id]?.label ?? "";
 };
 const vShort = (ds) => Array.from(yyName(ds))[0] || "永";
@@ -928,10 +933,17 @@ const getCalendarNote = (dateStr) => {
 // 預設場地（保留舊 API 但改為呼叫 calendar）
 const getDefaultVenue = (dateStr) => getCalendarVenue(dateStr, "am");
 // 取得某天某時段的場地（優先順序：手動設定 > 行事曆預設 > fallback）
-const getVenue = (attendance, dateStr, period) => {
+// 外練場地中「不收費」的名稱：只有永運（預設外練名稱）才收 $50／人／次；師大、松運免費。
+// 這類場地在系統內視同「其他（免費）」：不計外練費用、不算個練、不列入外練統計。
+const FREE_EXT_NAMES = ["師大", "松運"];
+const getVenueRaw = (attendance, dateStr, period) => {
   const venueObj = attendance?.[dateStr]?.venue;
-  if (venueObj && venueObj[period]) return venueObj[period];
-  return getCalendarVenue(dateStr, period);
+  return (venueObj && venueObj[period]) ? venueObj[period] : getCalendarVenue(dateStr, period);
+};
+const getVenue = (attendance, dateStr, period) => {
+  const v = getVenueRaw(attendance, dateStr, period);
+  if (v === "yongyun" && FREE_EXT_NAMES.includes(yyName(dateStr, period))) return "other";
+  return v;
 };
 
 // 取得某天某人的 sch 值（優先：當天快照 > 月鎖定快照 > 當前 roster.sch）
@@ -3034,7 +3046,7 @@ function RollCallView({ selectedDate, setSelectedDate, period, setPeriod, attend
             {currentVenue === "other" && (
               <span className="ml-auto text-[11px] font-bold"
                     style={{ color: VENUES.other.color }}>
-                📍{vLabel("other", selectedDate, period)}（自訂場地・免費）
+                📍{vLabel("other", selectedDate, period)}（{FREE_EXT_NAMES.includes(vLabel("other", selectedDate, period)) ? "免費" : "自訂場地・免費"}）
               </span>
             )}
             {currentVenue === "yongyun" && (
@@ -12617,8 +12629,8 @@ function CalendarEditorView({ attendance, setAttendance, logAction, isOwner, isA
 
   // 開啟編輯：載入該日當前場地與備註
   const openEdit = (dateStr) => {
-    const am = getVenue(attendance, dateStr, "am");
-    const pm = getVenue(attendance, dateStr, "pm");
+    const am = getVenueRaw(attendance, dateStr, "am");   // 編輯器看原始場地類型（師大、松運仍顯示為外練那一格）
+    const pm = getVenueRaw(attendance, dateStr, "pm");
     const dayData = attendance[dateStr];
     const note = dayData?.notes || getCalendarNote(dateStr) || "";
     setEditAm(am);
