@@ -1942,13 +1942,13 @@ function AttendanceApp({ user }) {
               <div>
                 <div className="text-[10px] sm:text-xs tk-x mb-2 flex items-center gap-2"
                      style={{ color: "var(--mute)" }}>
-                  <span className="inline-block w-6 sm:w-8 h-px" style={{ background: "var(--accent-2)" }} />
+                  <span className="inline-block w-6 sm:w-8 h-px" style={{ background: "#1A3D4D" }} />
                   LONGMEN JUNIOR HIGH · SWIM TEAM
                 </div>
-                <h1 className="display text-4xl sm:text-7xl" style={{ color: "var(--accent-2)" }}>
-                  LONGMEN<span style={{ color: "var(--accent)" }}>·</span>SWIM
+                <h1 className="display text-4xl sm:text-7xl" style={{ color: "#1A3D4D" }}>
+                  LONGMEN<span style={{ color: "#2DBFA8" }}>·</span>SWIM
                 </h1>
-                <div className="display-cn text-lg sm:text-2xl mt-2" style={{ color: "var(--accent-2)" }}>
+                <div className="display-cn text-lg sm:text-2xl mt-2" style={{ color: "#1A3D4D" }}>
                   龍門國中泳隊
                 </div>
                 <div className="text-sm sm:text-base mt-1" style={{ color: "var(--ink-2)" }}>
@@ -7017,14 +7017,14 @@ function LoginScreen() {
           </div>
           <div className="text-[10px] tk-x mb-2 flex items-center justify-center gap-2"
                style={{ color: "var(--mute)" }}>
-            <span className="inline-block w-6 h-px" style={{ background: "var(--accent-2)" }} />
+            <span className="inline-block w-6 h-px" style={{ background: "#1A3D4D" }} />
             LONGMEN JUNIOR HIGH · SWIM TEAM
-            <span className="inline-block w-6 h-px" style={{ background: "var(--accent-2)" }} />
+            <span className="inline-block w-6 h-px" style={{ background: "#1A3D4D" }} />
           </div>
-          <h1 className="display text-5xl" style={{ color: "var(--accent-2)" }}>
-            LONGMEN<span style={{ color: "var(--accent)" }}>·</span>SWIM
+          <h1 className="display text-5xl" style={{ color: "#1A3D4D" }}>
+            LONGMEN<span style={{ color: "#2DBFA8" }}>·</span>SWIM
           </h1>
-          <div className="display-cn text-xl mt-2" style={{ color: "var(--accent-2)" }}>
+          <div className="display-cn text-xl mt-2" style={{ color: "#1A3D4D" }}>
             龍門國中泳隊
           </div>
           <div className="text-sm mt-1" style={{ color: "var(--ink-2)" }}>
