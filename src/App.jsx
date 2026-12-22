@@ -6921,12 +6921,37 @@ const xmasLS = {
 
 // Jingle Bells（公有領域）副歌，用瀏覽器內建音源合成，不需任何音檔
 let _xmasAudio = null;
+let _xmasEl = null, _xmasTimers = [];
 const stopJingle = () => {
+  _xmasTimers.forEach((t) => { clearTimeout(t); clearInterval(t); }); _xmasTimers = [];
+  if (_xmasEl) { try { _xmasEl.pause(); _xmasEl.src = ""; } catch (e) {} _xmasEl = null; }
   if (_xmasAudio) { try { _xmasAudio.close(); } catch (e) {} _xmasAudio = null; }
 };
+// 優先播放 src/Christmas-Sleigh.mp3（最多 30 秒，結尾淡出）；檔案不存在或無法播放時，改用內建合成的 Jingle Bells
+const XMAS_MP3 = new URL("./Christmas-Sleigh.mp3", import.meta.url).href;
+const XMAS_MAX_SEC = 30;
 const playJingle = () => {
+  stopJingle();
+  let fell = false;
+  const fallback = () => { if (fell) return; fell = true; if (_xmasEl) { try { _xmasEl.pause(); } catch (e) {} _xmasEl = null; } playSynth(); };
   try {
-    stopJingle();
+    const a = new Audio(XMAS_MP3);
+    _xmasEl = a; a.volume = 0.7; a.preload = "auto";
+    a.addEventListener("error", fallback);
+    const p = a.play();
+    if (p && p.catch) p.catch(fallback);
+    _xmasTimers.push(setTimeout(() => {
+      const iv = setInterval(() => {
+        if (!_xmasEl || _xmasEl !== a) { clearInterval(iv); return; }
+        a.volume = Math.max(0, a.volume - 0.07);
+        if (a.volume <= 0.02) { clearInterval(iv); stopJingle(); }
+      }, 200);
+      _xmasTimers.push(iv);
+    }, (XMAS_MAX_SEC - 3) * 1000));
+  } catch (e) { fallback(); }
+};
+const playSynth = () => {
+  try {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return 0;
     const ctx = new AC();
@@ -7058,7 +7083,7 @@ function XmasInner({ withCard }) {
     return () => clearTimeout(t);
   }, [withCard]);
 
-  const toggleSnow = () => { const v = !snowOff; setSnowOff(v); xmasLS.set("longmen_snow_off", v ? "1" : "0"); };
+  const toggleSnow = () => { const v = !snowOff; if (v) { stopJingle(); setToast(false); } setSnowOff(v); xmasLS.set("longmen_snow_off", v ? "1" : "0"); };
   const ink = "#163B50";
   return (
     <>
