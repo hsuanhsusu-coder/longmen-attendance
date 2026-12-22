@@ -12496,105 +12496,117 @@ const parseSurveyPaste = (text, people) => {
   return { dates, unmatched, responses: rows.length - 1 };
 };
 
-// ============ 週日全隊表定（行事曆編輯）============
-// 在選定的週日／場次，把「除外名單以外的所有隊員」設為表定出席：attendance[date].schAll[am|pm] = { excl: [seq…] }
-function SundayAllSchedulePanel({ attendance, setAttendance, logAction, isAdmin }) {
+// ============ 單日課表特別調整（行事曆編輯）============
+// 指定某一天、某一場（早訓／午訓），自己勾選「這場表定出席的人」。
+// 資料：attendance[date].schAll[am|pm] = { incl: [seq…] }（名單內的人表定出席；優先於每週課表）。
+// 舊版「週日全隊表定」的 { excl: [seq…] }（名單以外的人表定出席）仍然有效。
+function DayScheduleAdjustPanel({ attendance, setAttendance, logAction, isAdmin }) {
   const { roster } = useRoster();
   const [open, setOpen] = useState(false);
-  const [start, setStart] = useState("2026-12-13");
-  const [end, setEnd] = useState("2027-01-03");
+  const [date, setDate] = useState(() => tpeDateStr(0));
   const [per, setPer] = useState("am");
-  const [excl, setExcl] = useState([]);
+  const [sel, setSel] = useState([]);
   const [flag, setFlag] = useState("");
   const [paste, setPaste] = useState("");
-  const [sPer, setSPer] = useState("am");
-  const [noneAs, setNoneAs] = useState("no");     // 問卷沒回覆的人：no=不列入表定、yes=列入表定
+  const [showSurvey, setShowSurvey] = useState(false);
+  const [noneAs, setNoneAs] = useState("no");
   const people = useMemo(() => [...roster].sort((a, b) => a.seq - b.seq), [roster]);
-  const survey = useMemo(() => (paste.trim() ? parseSurveyPaste(paste, people) : null), [paste, people]);
   const nameOf = (seq) => (people.find(p => p.seq === seq) || {}).name || `#${seq}`;
-  const sundays = useMemo(() => {
-    if (!start || !end || start > end) return [];
-    const out = []; const cur = fromDateStr(start); const e = fromDateStr(end);
-    for (let g = 0; cur <= e && g < 400; g++) { if (cur.getDay() === 0) out.push(toDateStr(cur)); cur.setDate(cur.getDate() + 1); }
-    return out;
-  }, [start, end]);
+  const md = (ds) => `${Number(ds.slice(5, 7))}/${Number(ds.slice(8, 10))}`;
+  const note = (t) => { setFlag(t); setTimeout(() => setFlag(""), 3500); };
+  const perLabelOf = (k) => (k === "am" ? "早訓" : "午訓");
+  const validDate = /^\d{4}-\d{2}-\d{2}$/.test(date);
+
+  const info = validDate ? getDateInfo(date, attendance) : null;
+  const idx = info ? (per === "am" ? info.amIdx : info.pmIdx) : 0;
+  const ov = validDate ? attendance?.[date]?.schAll?.[per] : null;
+  const ovSig = JSON.stringify(ov || null);
+  // 沒有特別調整時的原本表定（每週課表／快照）
+  const baseSet = useMemo(() => {
+    if (!validDate) return [];
+    const d0 = attendance?.[date];
+    let att0 = attendance;
+    if (d0 && d0.schAll) { const { schAll, ...rest } = d0; att0 = { ...attendance, [date]: rest }; }
+    return people.filter(pp => getSchBase(att0, date, pp, idx)).map(pp => pp.seq);
+  }, [attendance, date, per, people, validDate, idx]);
+  const currentSet = useMemo(() => {
+    if (!ov) return baseSet;
+    if (Array.isArray(ov.incl)) return people.filter(pp => ov.incl.includes(pp.seq)).map(pp => pp.seq);
+    return people.filter(pp => !(ov.excl || []).includes(pp.seq)).map(pp => pp.seq);
+  }, [ovSig, baseSet, people]);
+  const currentSig = JSON.stringify(currentSet);
+  useEffect(() => { setSel(currentSet); }, [date, per, currentSig]);
+
+  const sameSet = (x, y) => x.length === y.length && x.every(v => y.includes(v));
+  const dirty = !sameSet(sel, currentSet);
+  const toggle = (seq) => setSel(sel.includes(seq) ? sel.filter(x => x !== seq) : [...sel, seq]);
   const existing = useMemo(() => Object.keys(attendance || {})
     .filter(k => /^\d{4}-\d{2}-\d{2}$/.test(k) && attendance[k] && attendance[k].schAll)
     .sort(), [attendance]);
-  const perLabel = per === "am" ? "早訓" : "午訓";
-  const closedSundays = sundays.filter(ds => getDateInfo(ds, attendance).off);
-  const toggle = (seq) => setExcl(excl.includes(seq) ? excl.filter(x => x !== seq) : [...excl, seq]);
-  const md = (ds) => `${Number(ds.slice(5, 7))}/${Number(ds.slice(8, 10))}`;
-  const note = (t) => { setFlag(t); setTimeout(() => setFlag(""), 3500); };
+  const survey = useMemo(() => (paste.trim() ? parseSurveyPaste(paste, people) : null), [paste, people]);
 
-  const apply = () => {
-    if (!isAdmin || sundays.length === 0) return;
-    const exclSorted = [...excl].sort((a, b) => a - b);
+  const save = () => {
+    if (!isAdmin || !validDate) return;
+    const sorted = [...sel].sort((a, b) => a - b);
+    const backToBase = sameSet(sorted, baseSet);
     setAttendance(prev => {
       const next = { ...prev };
-      sundays.forEach(ds => {
-        const day = { ...(next[ds] || {}) };
-        day.schAll = { ...(day.schAll || {}), [per]: { excl: exclSorted } };
-        next[ds] = day;
-      });
+      const day = { ...(next[date] || {}) };
+      const sa = { ...(day.schAll || {}) };
+      if (backToBase) delete sa[per]; else sa[per] = { incl: sorted, src: "manual" };
+      if (Object.keys(sa).length === 0) delete day.schAll; else day.schAll = sa;
+      next[date] = day;
       return next;
     }, {
       logPayload: {
-        target: "calendar/schAll", targetLabel: `週日全隊表定（${perLabel}）：${sundays.map(md).join("、")}，除外 ${exclSorted.length} 人`,
-        before: null, after: { dates: sundays, per, excl: exclSorted },
+        target: "calendar/schAll", targetLabel: backToBase ? `單日課表特別調整（取消）：${date} ${perLabelOf(per)}` : `單日課表特別調整：${date} ${perLabelOf(per)} 表定 ${sorted.length} 人（原 ${baseSet.length} 人）`,
+        before: ov || null, after: backToBase ? null : { incl: sorted },
       },
     });
-    note(`✓ 已套用到 ${sundays.length} 個週日`);
+    note(backToBase ? "✓ 已回復原表定" : `✓ 已儲存：${md(date)} ${perLabelOf(per)} 表定 ${sorted.length} 人`);
+  };
+  const removeOne = (ds, k) => {
+    if (!isAdmin) return;
+    setAttendance(prev => {
+      const next = { ...prev };
+      if (!next[ds] || !next[ds].schAll) return prev;
+      const day = { ...next[ds] }; const sa = { ...day.schAll };
+      delete sa[k];
+      if (Object.keys(sa).length === 0) delete day.schAll; else day.schAll = sa;
+      next[ds] = day;
+      return next;
+    }, {
+      logPayload: { target: "calendar/schAll", targetLabel: `單日課表特別調整（取消）：${ds} ${perLabelOf(k)}`, before: { ds, per: k }, after: null },
+    });
+    note("✓ 已取消，回到原本的表定");
   };
   const applySurvey = () => {
     if (!isAdmin || !survey || !survey.dates) return;
-    const sLabel = sPer === "am" ? "早訓" : "午訓";
     const plan = survey.dates.map(d => ({ ds: d.ds, incl: [...d.yes, ...(noneAs === "yes" ? d.none : [])].sort((a, b) => a - b) }));
     setAttendance(prev => {
       const next = { ...prev };
       plan.forEach(({ ds, incl }) => {
         const day = { ...(next[ds] || {}) };
-        day.schAll = { ...(day.schAll || {}), [sPer]: { incl, src: "survey" } };
+        day.schAll = { ...(day.schAll || {}), [per]: { incl, src: "survey" } };
         next[ds] = day;
       });
       return next;
     }, {
       logPayload: {
-        target: "calendar/schAll", targetLabel: `問卷單日表定（${sLabel}）：${plan.map(x => `${md(x.ds)} ${x.incl.length}人`).join("、")}`,
-        before: null, after: { per: sPer, dates: plan.map(x => ({ ds: x.ds, n: x.incl.length })), noneAs },
+        target: "calendar/schAll", targetLabel: `問卷單日表定（${perLabelOf(per)}）：${plan.map(x => `${md(x.ds)} ${x.incl.length}人`).join("、")}`,
+        before: null, after: { per, dates: plan.map(x => ({ ds: x.ds, n: x.incl.length })), noneAs },
       },
     });
     note(`✓ 已套用到 ${plan.length} 天`);
-  };
-  const removeDates = (dates, p) => {
-    if (!isAdmin || dates.length === 0) return;
-    setAttendance(prev => {
-      const next = { ...prev };
-      dates.forEach(ds => {
-        if (!next[ds] || !next[ds].schAll) return;
-        const day = { ...next[ds] };
-        const sa = { ...day.schAll };
-        delete sa[p];
-        if (Object.keys(sa).length === 0) delete day.schAll; else day.schAll = sa;
-        next[ds] = day;
-      });
-      return next;
-    }, {
-      logPayload: {
-        target: "calendar/schAll", targetLabel: `取消週日全隊表定（${p === "am" ? "早訓" : "午訓"}）：${dates.map(md).join("、")}`,
-        before: { dates, per: p }, after: null,
-      },
-    });
-    note("✓ 已取消，回到原本的表定");
   };
 
   return (
     <section className="rounded-2xl border-2 overflow-hidden" style={{ background: "var(--panel)", borderColor: "var(--line)" }}>
       <button onClick={() => setOpen(!open)} className="w-full flex items-center justify-between px-4 py-3 text-left">
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="display-cn text-base" style={{ color: "var(--ink)" }}>👥 全隊表定（週日／問卷單日）</span>
+          <span className="display-cn text-base" style={{ color: "var(--ink)" }}>🗓 單日課表特別調整</span>
           <span className="text-[11px]" style={{ color: "var(--mute)" }}>
-            {existing.length > 0 ? `已設定 ${existing.length} 天` : "週日全隊表定、貼上問卷結果指定單日出席"}
+            {existing.length > 0 ? `已調整 ${existing.length} 天` : "指定某一天、勾選當天表定出席的人"}
           </span>
         </div>
         <span style={{ color: "var(--mute)" }}>{open ? "▲" : "▼"}</span>
@@ -12603,121 +12615,129 @@ function SundayAllSchedulePanel({ attendance, setAttendance, logAction, isAdmin 
         <div className="px-3 pb-4 sm:px-4 space-y-3">
           {!isAdmin && <div className="text-xs" style={{ color: "var(--red)" }}>只有管理員可以設定。</div>}
           <div className="flex items-center gap-2 flex-wrap">
-            <input type="date" value={start} onChange={e => setStart(e.target.value)} className="num px-2 py-1.5 rounded-md border-2 text-sm"
+            <input type="date" value={date} onChange={e => setDate(e.target.value)} className="num px-2 py-1.5 rounded-md border-2 text-sm"
                    style={{ borderColor: "var(--line-strong)", background: "var(--bg)" }} />
-            <span style={{ color: "var(--mute)" }}>～</span>
-            <input type="date" value={end} onChange={e => setEnd(e.target.value)} className="num px-2 py-1.5 rounded-md border-2 text-sm"
-                   style={{ borderColor: "var(--line-strong)", background: "var(--bg)" }} />
+            {validDate && <span className="text-sm" style={{ color: "var(--ink-2)" }}>{info.dayLabel}</span>}
             {["am", "pm"].map(k => (
               <button key={k} onClick={() => setPer(k)} className="btn-tactile px-3 py-1.5 rounded-md text-sm border-2 font-medium"
                       style={{ borderColor: per === k ? "var(--accent-2)" : "var(--line)", background: per === k ? "var(--accent-2)" : "var(--bg)", color: per === k ? "#fff" : "var(--ink)" }}>
-                {k === "am" ? "早訓" : "午訓"}
+                {perLabelOf(k)}
               </button>
             ))}
           </div>
-          <div className="text-xs" style={{ color: "var(--ink-2)" }}>
-            區間內的週日：{sundays.length === 0 ? "（沒有）" : sundays.map(md).join("、")}
-            {closedSundays.length > 0 && (
-              <span style={{ color: "var(--amber)" }}>　※ {closedSundays.map(md).join("、")} 目前是停練，要先在下方月曆把那天設成開放（選場地）才會出現在點名簿。</span>
-            )}
-          </div>
-          <div>
-            <div className="text-xs mb-1.5" style={{ color: "var(--ink-2)" }}>
-              點選「<b>不參加</b>」的隊員（其餘全部表定出席）：
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {people.map(pp => {
-                const on = excl.includes(pp.seq);
-                return (
-                  <button key={pp.seq} onClick={() => toggle(pp.seq)}
-                          className="btn-tactile px-2 py-1 rounded-md text-xs border-2"
-                          style={{ borderColor: on ? "var(--red)" : "var(--line)", background: on ? "var(--red-bg)" : "var(--bg)", color: on ? "var(--red)" : "var(--ink)", fontWeight: on ? 700 : 400 }}>
-                    {on ? "✕ " : ""}{pp.name}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-          <div className="rounded-xl p-3 text-sm" style={{ background: "var(--panel-2)", color: "var(--ink-2)" }}>
-            每個週日{perLabel}表定 <b className="num" style={{ color: "var(--ink)" }}>{people.filter(pp => !excl.includes(pp.seq)).length}</b> 人
-            ／ 除外 <b className="num">{excl.length}</b> 人{excl.length > 0 ? `（${[...excl].sort((a, b) => a - b).map(nameOf).join("、")}）` : ""}
-          </div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <button onClick={apply} disabled={!isAdmin || sundays.length === 0}
-                    className="btn-tactile px-4 py-2 rounded-lg text-sm font-medium"
-                    style={{ background: isAdmin && sundays.length > 0 ? "var(--green)" : "var(--line)", color: isAdmin && sundays.length > 0 ? "#fff" : "var(--mute)" }}>
-              套用到 {sundays.length} 個週日
-            </button>
-            <button onClick={() => removeDates(sundays, per)} disabled={!isAdmin || sundays.length === 0}
-                    className="btn-tactile px-3 py-2 rounded-lg text-sm border-2" style={{ borderColor: "var(--line-strong)", color: "var(--ink-2)" }}>
-              取消這些週日的設定
-            </button>
-            {flag && <span className="text-xs" style={{ color: "var(--green)" }}>{flag}</span>}
-          </div>
-          <div className="rounded-xl border-2 p-3 space-y-2" style={{ borderColor: "var(--line)" }}>
-            <div className="text-sm font-medium" style={{ color: "var(--ink)" }}>📋 貼上問卷結果（指定單日的表定）</div>
-            <div className="text-xs" style={{ color: "var(--ink-2)" }}>
-              在 Google 試算表選取整張表（含標題列）→ 複製 → 貼到下面。標題含日期的欄位（例如「2026/12/25 …」）各自成為一天，
-              回答「出席」的人表定出席，其餘不列入。同一個人填多次以最後一筆為準。
-            </div>
-            <textarea value={paste} onChange={e => setPaste(e.target.value)} rows={4} placeholder="貼上問卷結果…"
-                      className="w-full px-2 py-1.5 rounded-md border-2 text-xs num"
-                      style={{ borderColor: "var(--line-strong)", background: "var(--bg)" }} />
-            {survey && survey.error && <div className="text-xs" style={{ color: "var(--red)" }}>{survey.error}</div>}
-            {survey && survey.dates && (
-              <div className="space-y-2">
-                <div className="flex items-center gap-2 flex-wrap text-xs">
-                  <span style={{ color: "var(--ink-2)" }}>場次</span>
-                  {["am", "pm"].map(k => (
-                    <button key={k} onClick={() => setSPer(k)} className="btn-tactile px-2.5 py-1 rounded-md border-2 font-medium"
-                            style={{ borderColor: sPer === k ? "var(--accent-2)" : "var(--line)", background: sPer === k ? "var(--accent-2)" : "var(--bg)", color: sPer === k ? "#fff" : "var(--ink)" }}>
-                      {k === "am" ? "早訓" : "午訓"}
+          {!validDate && <div className="text-xs" style={{ color: "var(--red)" }}>請選擇日期。</div>}
+          {validDate && info.off && (
+            <div className="text-xs" style={{ color: "var(--amber)" }}>※ 這天目前是停練（週日未開放），請先在下方月曆把那天設成開放，點名簿才會出現。</div>
+          )}
+          {validDate && (
+            <>
+              <div className="text-xs" style={{ color: "var(--ink-2)" }}>
+                點選隊員切換：<b style={{ color: "var(--green)" }}>綠色＝表定出席</b>，灰色＝不表定。
+                <span style={{ color: "var(--amber)" }}>　＋ 比原表定多　－ 比原表定少</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {people.map(pp => {
+                  const on = sel.includes(pp.seq);
+                  const was = baseSet.includes(pp.seq);
+                  const mark = on && !was ? "＋" : !on && was ? "－" : "";
+                  return (
+                    <button key={pp.seq} onClick={() => toggle(pp.seq)}
+                            className="btn-tactile px-2 py-1 rounded-md text-xs border-2"
+                            style={{
+                              borderColor: mark ? "var(--amber)" : on ? "var(--green)" : "var(--line)",
+                              background: on ? "var(--green-bg)" : "var(--bg)",
+                              color: on ? "var(--green)" : "var(--mute)",
+                              fontWeight: on ? 700 : 400,
+                            }}>
+                      {mark && <span style={{ color: "var(--amber)" }}>{mark} </span>}{pp.name}
                     </button>
-                  ))}
-                  <span className="ml-2" style={{ color: "var(--ink-2)" }}>沒回覆的人</span>
-                  {[["no", "不列入表定"], ["yes", "列入表定"]].map(([k, t]) => (
-                    <button key={k} onClick={() => setNoneAs(k)} className="btn-tactile px-2.5 py-1 rounded-md border-2"
-                            style={{ borderColor: noneAs === k ? "var(--accent-2)" : "var(--line)", background: noneAs === k ? "var(--accent-2)" : "var(--bg)", color: noneAs === k ? "#fff" : "var(--ink)" }}>
-                      {t}
-                    </button>
-                  ))}
+                  );
+                })}
+              </div>
+              <div className="rounded-xl p-3 text-sm" style={{ background: "var(--panel-2)", color: "var(--ink-2)" }}>
+                {md(date)} {perLabelOf(per)}　表定 <b className="num" style={{ color: "var(--ink)" }}>{sel.length}</b> 人
+                （原表定 <span className="num">{baseSet.length}</span> 人{ov ? "，目前已有特別調整" : ""}）
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <button onClick={save} disabled={!isAdmin || !dirty}
+                        className="btn-tactile px-4 py-2 rounded-lg text-sm font-medium"
+                        style={{ background: isAdmin && dirty ? "var(--green)" : "var(--line)", color: isAdmin && dirty ? "#fff" : "var(--mute)" }}>
+                  儲存這天的調整
+                </button>
+                <button onClick={() => setSel(people.map(pp => pp.seq))} className="btn-tactile px-2.5 py-2 rounded-lg text-xs border-2" style={{ borderColor: "var(--line-strong)", color: "var(--ink-2)" }}>全選</button>
+                <button onClick={() => setSel([])} className="btn-tactile px-2.5 py-2 rounded-lg text-xs border-2" style={{ borderColor: "var(--line-strong)", color: "var(--ink-2)" }}>全不選</button>
+                <button onClick={() => setSel(baseSet)} className="btn-tactile px-2.5 py-2 rounded-lg text-xs border-2" style={{ borderColor: "var(--line-strong)", color: "var(--ink-2)" }}>回到原表定</button>
+                {flag && <span className="text-xs" style={{ color: "var(--green)" }}>{flag}</span>}
+              </div>
+            </>
+          )}
+
+          <div className="rounded-xl border-2" style={{ borderColor: "var(--line)" }}>
+            <button onClick={() => setShowSurvey(!showSurvey)} className="w-full flex items-center justify-between px-3 py-2 text-left text-sm font-medium" style={{ color: "var(--ink)" }}>
+              <span>📋 用問卷結果填入（Google 表單／試算表）</span>
+              <span style={{ color: "var(--mute)" }}>{showSurvey ? "▲" : "▼"}</span>
+            </button>
+            {showSurvey && (
+              <div className="px-3 pb-3 space-y-2">
+                <div className="text-xs" style={{ color: "var(--ink-2)" }}>
+                  在 Google 試算表選取整張表（含標題列）→ 複製 → 貼到下面。標題含日期的欄位（例如「2026/12/25 …」）各自成為一天，
+                  回答「出席」的人表定出席，其餘不列入；同一個人填多次以最後一筆為準。場次依上方選的早訓／午訓。
                 </div>
-                <div className="rounded-lg border" style={{ borderColor: "var(--line)" }}>
-                  {survey.dates.map(d => {
-                    const off = getDateInfo(d.ds, attendance).off;
-                    const total = d.yes.length + (noneAs === "yes" ? d.none.length : 0);
-                    return (
-                      <div key={d.ds} className="px-3 py-2 text-xs border-b last:border-b-0" style={{ borderColor: "var(--line)", color: "var(--ink-2)" }}>
-                        <div>
-                          <span className="num font-medium" style={{ color: "var(--ink)" }}>{d.ds}</span>
-                          　表定 <b className="num" style={{ color: "var(--green)" }}>{total}</b> 人
-                          ／ 出席 {d.yes.length}・不出席 {d.no.length}・沒回覆 {d.none.length}
-                          {off && <span style={{ color: "var(--amber)" }}>　※ 這天目前是停練，請先在月曆開放</span>}
-                        </div>
-                        {d.none.length > 0 && <div className="mt-0.5">沒回覆：{d.none.map(nameOf).join("、")}</div>}
+                <textarea value={paste} onChange={e => setPaste(e.target.value)} rows={4} placeholder="貼上問卷結果…"
+                          className="w-full px-2 py-1.5 rounded-md border-2 text-xs num"
+                          style={{ borderColor: "var(--line-strong)", background: "var(--bg)" }} />
+                {survey && survey.error && <div className="text-xs" style={{ color: "var(--red)" }}>{survey.error}</div>}
+                {survey && survey.dates && (
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2 flex-wrap text-xs">
+                      <span style={{ color: "var(--ink-2)" }}>沒回覆的人</span>
+                      {[["no", "不列入表定"], ["yes", "列入表定"]].map(([k, t]) => (
+                        <button key={k} onClick={() => setNoneAs(k)} className="btn-tactile px-2.5 py-1 rounded-md border-2"
+                                style={{ borderColor: noneAs === k ? "var(--accent-2)" : "var(--line)", background: noneAs === k ? "var(--accent-2)" : "var(--bg)", color: noneAs === k ? "#fff" : "var(--ink)" }}>
+                          {t}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="rounded-lg border" style={{ borderColor: "var(--line)" }}>
+                      {survey.dates.map(d => {
+                        const off = getDateInfo(d.ds, attendance).off;
+                        const total = d.yes.length + (noneAs === "yes" ? d.none.length : 0);
+                        return (
+                          <div key={d.ds} className="px-3 py-2 text-xs border-b last:border-b-0" style={{ borderColor: "var(--line)", color: "var(--ink-2)" }}>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="num font-medium" style={{ color: "var(--ink)" }}>{d.ds}</span>
+                              <span>表定 <b className="num" style={{ color: "var(--green)" }}>{total}</b> 人 ／ 出席 {d.yes.length}・不出席 {d.no.length}・沒回覆 {d.none.length}</span>
+                              <button onClick={() => { setDate(d.ds); setSel(people.filter(pp => d.yes.includes(pp.seq) || (noneAs === "yes" && d.none.includes(pp.seq))).map(pp => pp.seq)); }}
+                                      className="font-medium" style={{ color: "var(--accent-2)" }}>載入上方修改</button>
+                              {off && <span style={{ color: "var(--amber)" }}>※ 這天目前是停練</span>}
+                            </div>
+                            {d.none.length > 0 && <div className="mt-0.5">沒回覆：{d.none.map(nameOf).join("、")}</div>}
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {survey.unmatched.length > 0 && (
+                      <div className="text-xs" style={{ color: "var(--amber)" }}>
+                        ※ 問卷中有 {survey.unmatched.length} 個姓名對不到隊員名單，已略過：{survey.unmatched.join("、")}
                       </div>
-                    );
-                  })}
-                </div>
-                {survey.unmatched.length > 0 && (
-                  <div className="text-xs" style={{ color: "var(--amber)" }}>
-                    ※ 問卷中有 {survey.unmatched.length} 個姓名對不到隊員名單，已略過：{survey.unmatched.join("、")}
+                    )}
+                    <div className="flex items-center gap-2">
+                      <button onClick={applySurvey} disabled={!isAdmin}
+                              className="btn-tactile px-4 py-2 rounded-lg text-sm font-medium"
+                              style={{ background: isAdmin ? "var(--green)" : "var(--line)", color: isAdmin ? "#fff" : "var(--mute)" }}>
+                        全部套用到 {survey.dates.length} 天（{perLabelOf(per)}）
+                      </button>
+                      <span className="text-[11px]" style={{ color: "var(--mute)" }}>共 {survey.responses} 筆回覆</span>
+                    </div>
                   </div>
                 )}
-                <div className="flex items-center gap-2">
-                  <button onClick={applySurvey} disabled={!isAdmin}
-                          className="btn-tactile px-4 py-2 rounded-lg text-sm font-medium"
-                          style={{ background: isAdmin ? "var(--green)" : "var(--line)", color: isAdmin ? "#fff" : "var(--mute)" }}>
-                    套用到 {survey.dates.length} 天
-                  </button>
-                  <span className="text-[11px]" style={{ color: "var(--mute)" }}>共 {survey.responses} 筆回覆</span>
-                </div>
               </div>
             )}
           </div>
+
           {existing.length > 0 && (
             <div className="rounded-lg border" style={{ borderColor: "var(--line)" }}>
-              <div className="px-3 py-1.5 text-[11px]" style={{ color: "var(--mute)", background: "var(--panel-2)" }}>目前已設定的日子</div>
+              <div className="px-3 py-1.5 text-[11px]" style={{ color: "var(--mute)", background: "var(--panel-2)" }}>目前已特別調整的日子</div>
               {existing.flatMap(ds => ["am", "pm"].filter(k => attendance[ds].schAll[k]).map(k => {
                 const ov0 = attendance[ds].schAll[k];
                 const ex = ov0.excl || [];
@@ -12725,9 +12745,10 @@ function SundayAllSchedulePanel({ attendance, setAttendance, logAction, isAdmin 
                 return (
                   <div key={ds + k} className="flex items-center gap-2 px-3 py-1.5 text-xs border-t" style={{ borderColor: "var(--line)", color: "var(--ink-2)" }}>
                     <span className="num font-medium" style={{ color: "var(--ink)" }}>{ds}</span>
-                    <span>{k === "am" ? "早訓" : "午訓"}</span>
-                    <span className="flex-1 min-w-0 truncate">{isIncl ? `問卷表定 ${ov0.incl.length} 人` : `全隊表定，除外 ${ex.length} 人${ex.length > 0 ? `（${ex.map(nameOf).join("、")}）` : ""}`}</span>
-                    {isAdmin && <button onClick={() => removeDates([ds], k)} className="font-medium" style={{ color: "var(--red)" }}>取消</button>}
+                    <span>{perLabelOf(k)}</span>
+                    <span className="flex-1 min-w-0 truncate">{isIncl ? `表定 ${ov0.incl.length} 人` : `全隊表定，除外 ${ex.length} 人${ex.length > 0 ? `（${ex.map(nameOf).join("、")}）` : ""}`}</span>
+                    <button onClick={() => { setDate(ds); setPer(k); }} className="font-medium" style={{ color: "var(--accent-2)" }}>編輯</button>
+                    {isAdmin && <button onClick={() => removeOne(ds, k)} className="font-medium" style={{ color: "var(--red)" }}>取消</button>}
                   </div>
                 );
               }))}
@@ -12908,7 +12929,7 @@ function CalendarEditorView({ attendance, setAttendance, logAction, isOwner, isA
         </p>
       </header>
 
-      <SundayAllSchedulePanel attendance={attendance} setAttendance={setAttendance} logAction={logAction} isAdmin={isAdmin} />
+      <DayScheduleAdjustPanel attendance={attendance} setAttendance={setAttendance} logAction={logAction} isAdmin={isAdmin} />
 
       {/* 月份切換列 */}
       <section className="rounded-2xl border-2 p-3 sm:p-4"
