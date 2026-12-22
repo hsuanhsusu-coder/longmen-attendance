@@ -6930,6 +6930,8 @@ const stopJingle = () => {
 // 優先播放 src/Christmas-Sleigh.mp3（最多 30 秒，結尾淡出）；檔案不存在或無法播放時，改用內建合成的 Jingle Bells
 const XMAS_MP3 = new URL("./Christmas-Sleigh.mp3", import.meta.url).href;
 const XMAS_MAX_SEC = 30;
+// 雪橇飛行動畫：src/santa-sleigh.svg（以圖片載入，只有觸發彩蛋時才讀取；檔案不存在或載入失敗就直接略過）
+const XMAS_SLEIGH = new URL("./santa-sleigh.svg", import.meta.url).href;
 const playJingle = () => {
   stopJingle();
   let fell = false;
@@ -7007,6 +7009,7 @@ function XmasInner({ withCard }) {
   const [snowOff, setSnowOff] = useState(() => xmasLS.get("longmen_snow_off") === "1");
   const [toast, setToast] = useState(false);
   const [card, setCard] = useState(null);
+  const [fly, setFly] = useState(null); // 雪橇飛行 {k, trips}
   const cvRef = useRef(null);
   const burstRef = useRef(0);
   const toastTimer = useRef(null);
@@ -7063,6 +7066,7 @@ function XmasInner({ withCard }) {
   useEffect(() => {
     const onEgg = () => {
       burstRef.current = Date.now();
+      if (!reduced) setFly({ k: Date.now(), trips: 2 });
       setToast(true);
       playJingle();
       clearTimeout(toastTimer.current);
@@ -7080,10 +7084,15 @@ function XmasInner({ withCard }) {
     const key = "longmen_xmas_card_" + ds;
     if (xmasLS.get(key)) return;
     const t = setTimeout(() => { setCard(md <= "12-25" ? "xmas" : "year"); xmasLS.set(key, "1"); }, 1200);
-    return () => clearTimeout(t);
-  }, [withCard]);
+    // 12/24～12/25 小卡跳出後，雪橇自動飛一趟（無聲；已關閉雪花或偏好減少動態效果者不飛）
+    let t2 = null;
+    if (md <= "12-25" && !reduced) {
+      t2 = setTimeout(() => { if (xmasLS.get("longmen_snow_off") !== "1") setFly({ k: Date.now(), trips: 1 }); }, 1900);
+    }
+    return () => { clearTimeout(t); if (t2) clearTimeout(t2); };
+  }, [withCard, reduced]);
 
-  const toggleSnow = () => { const v = !snowOff; if (v) { stopJingle(); setToast(false); } setSnowOff(v); xmasLS.set("longmen_snow_off", v ? "1" : "0"); };
+  const toggleSnow = () => { const v = !snowOff; if (v) { stopJingle(); setToast(false); setFly(null); } setSnowOff(v); xmasLS.set("longmen_snow_off", v ? "1" : "0"); };
   const ink = "#163B50";
   return (
     <>
@@ -7098,12 +7107,22 @@ function XmasInner({ withCard }) {
         {snowOff ? "✕" : "❄"}
       </button>
       {toast && (
-        <div role="status" onClick={() => { stopJingle(); setToast(false); }}
+        <div role="status" onClick={() => { stopJingle(); setToast(false); setFly(null); }}
              style={{ position: "fixed", top: 12, left: "50%", transform: "translateX(-50%)", zIndex: 70,
                       background: ink, color: "#fff", padding: "10px 18px", borderRadius: 14, cursor: "pointer",
                       boxShadow: "0 6px 24px rgba(22,59,80,0.35)", fontSize: 15, fontWeight: 700, whiteSpace: "nowrap" }}>
-          🎄 龍門泳隊 聖誕快樂！
+          🎅 龍門泳隊 聖誕快樂！
           <div style={{ fontSize: 11, fontWeight: 400, opacity: 0.75, textAlign: "center", marginTop: 2 }}>點一下可停止音樂</div>
+        </div>
+      )}
+      {fly && (
+        <div aria-hidden="true" style={{ position: "fixed", inset: 0, overflow: "hidden", pointerEvents: "none", zIndex: 90 }}>
+          <style>{`@keyframes longmenSleighFly{0%{transform:translate(calc(-52vw - 100%),-45%) rotate(-2deg)}50%{transform:translate(-50%,-52%) rotate(.7deg)}100%{transform:translate(52vw,-51%) rotate(-2deg)}}
+.longmen-sleigh{position:absolute;left:50%;top:30%;width:min(55vw,184vh,730px);height:auto;will-change:transform;animation:longmenSleighFly 12s linear both;user-select:none}
+@media(max-width:550px){.longmen-sleigh{width:min(76vw,184vh)}}`}</style>
+          <img key={fly.k} className="longmen-sleigh" src={XMAS_SLEIGH} alt="" draggable={false}
+               style={{ animationIterationCount: fly.trips }}
+               onError={() => setFly(null)} onAnimationEnd={() => setFly(null)} />
         </div>
       )}
       {card && (
