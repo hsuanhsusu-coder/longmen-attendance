@@ -1852,7 +1852,7 @@ function AttendanceApp({ user }) {
       );
     }
     if (parentSelf && (parentSelf.children || []).length > 0) {
-      return <ParentApp user={user} view={parentSelf} />;
+      return <ParentApp user={user} view={parentSelf} isOwner={false} />;
     }
     return (
       <PendingApprovalScreen
@@ -1869,7 +1869,7 @@ function AttendanceApp({ user }) {
   const myParentView = isApproved && !noAdminsYet && userEmail ? parentViews[userEmail] : null;
   const canSwitchParent = !!(myParentView && (myParentView.children || []).length > 0);
   if (canSwitchParent && viewMode === "parent") {
-    return <ParentApp user={user} view={myParentView} onSwitch={() => setViewMode("staff")} />;
+    return <ParentApp user={user} view={myParentView} onSwitch={() => setViewMode("staff")} isOwner={isOwner} />;
   }
 
   // Screenshot mode: render clean view only
@@ -7403,7 +7403,7 @@ const WEEKDAY_ZH = ["日", "一", "二", "三", "四", "五", "六"];
 const fmtMD = (ds) => { const d = fromDateStr(ds); return `${d.getMonth() + 1}/${d.getDate()}（${WEEKDAY_ZH[d.getDay()]}）`; };
 const PER_ZH = { am: "早訓", pm: "午訓" };
 
-function ParentApp({ user, view, onSwitch }) {
+function ParentApp({ user, view, onSwitch, isOwner }) {
   const email = (user.email || "").toLowerCase();
   const children = view.children || [];
   const [sel, setSel] = useState(0);
@@ -7544,7 +7544,7 @@ function ParentApp({ user, view, onSwitch }) {
                 <div className="num text-lg pb-1" style={{ color: toLow ? "var(--red)" : "var(--ink)" }}>{semPct(stt.toAtt, stt.toTotal)}</div>
               </div>
             )}
-            {toLow && stt.toTotal > 0 && (
+            {isOwner && toLow && stt.toTotal > 0 && (
               <div className="text-xs mt-0.5" style={{ color: "var(--red)" }}>
                 低於整學期最低要求的比例（{semPct(stt.min, stt.total)}）
               </div>
@@ -7558,10 +7558,12 @@ function ParentApp({ user, view, onSwitch }) {
               </div>
               <div className="num text-base pb-0.5" style={{ color: below ? "var(--red)" : "var(--green)" }}>{semPct(stt.att, stt.total)}</div>
             </div>
-            <div className="text-xs mt-1" style={{ color: below ? "var(--red)" : "var(--mute)" }}>
-              每週至少 {MIN_PER_WEEK} 次，本學期共 {stt.weeks} 週，最低 {stt.min} 次
-              {below ? `（目前差 ${stt.min - stt.att} 次）` : "　✓ 已達標"}
-            </div>
+            {isOwner && (
+              <div className="text-xs mt-1" style={{ color: below ? "var(--red)" : "var(--mute)" }}>
+                每週至少 {MIN_PER_WEEK} 次，本學期共 {stt.weeks} 週，最低 {stt.min} 次
+                {below ? `（目前差 ${stt.min - stt.att} 次）` : "　✓ 已達標"}
+              </div>
+            )}
           </div>
         </section>
 
