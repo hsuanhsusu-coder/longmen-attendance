@@ -90,7 +90,7 @@ const fmtDeadline = (d) => `${d.getMonth() + 1}/${d.getDate()} 23:59`;
 
 // ============ 場地常數 ============
 const VENUES = {
-  longmen: { id: "longmen", label: "龍門", short: "龍", color: "#1A3D4D", bg: "#E8EEF0", fee: 0 },
+  longmen: { id: "longmen", label: "龍門", short: "龍", color: "#163B50", bg: "#E8EEF0", fee: 0 },
   yongyun: { id: "yongyun", label: "永運", short: "永", color: "#A85518", bg: "#FBE5D2", fee: 50 },
   other:   { id: "other",   label: "其他", short: "其", color: "#2F6F8F", bg: "#DCEBF3", fee: 0 },
   closed:  { id: "closed",  label: "停練", short: "停", color: "#6F6A5C", bg: "#E8E5DD", fee: 0 },
@@ -1080,22 +1080,22 @@ const shiftMonth = (Y, M, delta) => {
 // ============ STYLES ============
 const CSS = `
   .att-root {
-    --bg: #F2EDE2; --bg-2: #EAE3D4; --panel: #FFFCF6; --panel-2: #F8F3E8;
-    --ink: #141210; --ink-2: #2E2820; --mute: #8B8275;
-    --line: #DDD3BF; --line-strong: #B7AC93;
-    --green: #1F5C3A; --green-2: #2D8C5A; --green-bg: #E4EEDF;
-    --red: #B23A28; --red-2: #D9543C; --red-bg: #F4DDD4;
-    --amber: #B8860B; --amber-bg: #F6EAC4;
-    --blue: #2F4FA8; --blue-bg: #DEE5F2;
-    --accent: #2DBFA8; --accent-2: #1A3D4D; --accent-bg: #DCF1ED;
+    --bg: #F8F7F2; --bg-2: #EDF1EF; --panel: #FFFFFF; --panel-2: #F3F6F5;
+    --ink: #163B50; --ink-2: #2B4A5C; --mute: #526471;
+    --line: #DCE5E8; --line-strong: #A9BCC4;
+    --green: #1E7B4F; --green-2: #2E9468; --green-bg: #E1F3E8;
+    --red: #B83A3A; --red-2: #D64B4B; --red-bg: #FDE8E8;
+    --amber: #A16207; --amber-bg: #FFF3D6;
+    --blue: #3267B1; --blue-bg: #E7F0FF;
+    --accent: #26BBA8; --accent-2: #163B50; --accent-bg: #E5F7F4; --accent-text: #0F766E;
     background-color: var(--bg);
     color: var(--ink);
     font-family: 'Noto Sans TC', system-ui, -apple-system, sans-serif;
     line-height: 1.5;
     min-height: 100vh;
     background-image:
-      linear-gradient(to right, rgba(20,18,16,0.035) 1px, transparent 1px),
-      linear-gradient(to bottom, rgba(20,18,16,0.035) 1px, transparent 1px);
+      linear-gradient(to right, rgba(22,59,80,0.035) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(22,59,80,0.035) 1px, transparent 1px);
     background-size: 28px 28px;
   }
   .display { font-family: 'Anton', 'Noto Sans TC', sans-serif; letter-spacing: 0.01em; line-height: 0.9; }
@@ -1104,9 +1104,9 @@ const CSS = `
   .tk-x { letter-spacing: 0.32em; }
   .tk-l { letter-spacing: 0.16em; }
   .pulse-dot { display:inline-block; width:8px; height:8px; border-radius:50%;
-    background: var(--red-2); box-shadow: 0 0 0 0 rgba(217,84,60,0.6);
+    background: var(--red-2); box-shadow: 0 0 0 0 rgba(214,75,75,0.6);
     animation: pulse 1.8s infinite; }
-  @keyframes pulse { 0% { box-shadow:0 0 0 0 rgba(217,84,60,0.55);} 70% {box-shadow:0 0 0 10px rgba(217,84,60,0);} 100% {box-shadow:0 0 0 0 rgba(217,84,60,0);} }
+  @keyframes pulse { 0% { box-shadow:0 0 0 0 rgba(214,75,75,0.55);} 70% {box-shadow:0 0 0 10px rgba(214,75,75,0);} 100% {box-shadow:0 0 0 0 rgba(214,75,75,0);} }
   .row-fade-in { animation: fadeIn 0.25s ease-out; }
   .tab-fade { animation: fadeIn 0.3s ease-out; }
   @keyframes fadeIn { from { opacity:0; transform: translateY(2px);} to {opacity:1; transform: none;} }
@@ -1959,7 +1959,7 @@ function AttendanceApp({ user }) {
             <div className="flex flex-col gap-2 shrink-0">
               <button onClick={() => setScreenshotMode(true)}
                       className="btn-tactile w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-3 sm:py-2 text-sm rounded-lg border-2 font-medium"
-                      style={{ borderColor: "var(--accent)", background: "var(--accent)", color: "#fff" }}>
+                      style={{ borderColor: "var(--accent-2)", background: "var(--accent-2)", color: "#fff" }}>
                 <Camera size={16} strokeWidth={2.5} />
                 截圖模式（傳給老師）
               </button>
@@ -2935,7 +2935,7 @@ function RollCallView({ selectedDate, setSelectedDate, period, setPeriod, attend
                   style={{
                     borderColor: "var(--accent)",
                     background: "var(--accent-bg)",
-                    color: "var(--accent)",
+                    color: "var(--accent-text)",
                   }}
                   title="跳到今天">
             <RotateCcw size={11} strokeWidth={2.5} />
@@ -3737,7 +3737,7 @@ function DailyView({ selectedDate, setSelectedDate, attendance, setTab, setPerio
                     style={{
                       borderColor: "var(--accent)",
                       background: "var(--accent-bg)",
-                      color: "var(--accent)",
+                      color: "var(--accent-text)",
                     }}
                     title="跳到今天">
               <RotateCcw size={11} strokeWidth={2.5} />
@@ -3822,7 +3822,7 @@ function DailyView({ selectedDate, setSelectedDate, attendance, setTab, setPerio
 
       <button onClick={() => setScreenshotMode(true)}
               className="btn-tactile w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl border-2 font-medium"
-              style={{ borderColor: "var(--accent)", background: "var(--accent)", color: "#fff" }}>
+              style={{ borderColor: "var(--accent-2)", background: "var(--accent-2)", color: "#fff" }}>
         <Camera size={18} strokeWidth={2.5} />
         進入截圖模式　·　傳給老師
       </button>
@@ -6197,16 +6197,16 @@ function ScreenshotView({ selectedDate, attendance, onExit, onPrevDay, onNextDay
   // 用 inline SVG 完全取代文字符號 — html2canvas 對 SVG path 處理穩定,不會跑位
   const Tiny = ({ status, late, sessionStarted = true }) => {
     const map = {
-      on_time:           { shape: "check",  bg: "#1F5C3A", fg: "#fff", bd: "transparent" },
-      no_show:           { shape: "x",      bg: "#B23A28", fg: "#fff", bd: "#7A1F0F" },
+      on_time:           { shape: "check",  bg: "#1E7B4F", fg: "#fff", bd: "transparent" },
+      no_show:           { shape: "x",      bg: "#B83A3A", fg: "#fff", bd: "#7A1F0F" },
       pending:           { shape: "q",      bg: "#F6C53C", fg: "#3D2F00", bd: "transparent" },
-      bonus:             { shape: "plus",   bg: "#2F4FA8", fg: "#fff", bd: "transparent" },
-      confirmed_excused: { shape: "dash",   bg: "#EAE3D4", fg: "#8B8275", bd: "transparent" },
-      pending_excused:   { shape: "dash",   bg: "#EAE3D4", fg: "#B7AC93", bd: "transparent" },
+      bonus:             { shape: "plus",   bg: "#3267B1", fg: "#fff", bd: "transparent" },
+      confirmed_excused: { shape: "dash",   bg: "#EDF1EF", fg: "#526471", bd: "transparent" },
+      pending_excused:   { shape: "dash",   bg: "#EDF1EF", fg: "#A9BCC4", bd: "transparent" },
     };
     let s = map[status] || map.pending_excused;
     if (!sessionStarted && status === "pending") {
-      s = { shape: "dot", bg: "#EAE3D4", fg: "#B7AC93", bd: "transparent" };
+      s = { shape: "dot", bg: "#EDF1EF", fg: "#A9BCC4", bd: "transparent" };
     }
     if (late && (status === "on_time" || status === "bonus")) {
       s = { shape: "clock", bg: "#E07B30", fg: "#fff", bd: "#A85518" };
@@ -6255,7 +6255,7 @@ function ScreenshotView({ selectedDate, attendance, onExit, onPrevDay, onNextDay
   };
 
   // Grade color bar
-  const gradeBar = (g) => g === 9 ? "#D9543C" : g === 8 ? "#B8860B" : "#1F5C3A";
+  const gradeBar = (g) => g === 9 ? "#D64B4B" : g === 8 ? "#A16207" : "#1E7B4F";
 
   // Split into 2 columns: 1-17 / 18-33
   const half = Math.ceil(rows.length / 2);
@@ -6283,17 +6283,17 @@ function ScreenshotView({ selectedDate, attendance, onExit, onPrevDay, onNextDay
         gridTemplateColumns: "3px 18px 1fr 16px 16px",
         alignItems: "center", gap: 4,
         padding: "5px 6px",
-        borderBottom: "1px solid #EAE3D4",
+        borderBottom: "1px solid #EDF1EF",
         opacity: dim,
         background: rowBg,
         // 遲到時用左邊橘條
         boxShadow: hasLate && !hasNoShow ? "inset 3px 0 0 #E07B30" : "none",
       }}>
         <span style={{ background: gradeBar(m.grade), height: 10, borderRadius: 1 }} />
-        <span className="num" style={{ fontSize: 9, color: "#8B8275" }}>{pad(m.seq)}</span>
+        <span className="num" style={{ fontSize: 9, color: "#526471" }}>{pad(m.seq)}</span>
         <span style={{
           fontSize: 12, fontWeight: hasNoShow ? 700 : 500,
-          color: hasNoShow ? "#7A1F0F" : "#141210",
+          color: hasNoShow ? "#7A1F0F" : "#163B50",
           whiteSpace: "nowrap",
           minWidth: 0,
           lineHeight: 1.6,
@@ -6319,12 +6319,12 @@ function ScreenshotView({ selectedDate, attendance, onExit, onPrevDay, onNextDay
         <div className="flex gap-2 flex-wrap" style={{ pointerEvents: "auto" }}>
           <button onClick={onPrevDay}
                   className="btn-tactile w-8 h-8 rounded-full border-2 flex items-center justify-center shadow-md"
-                  style={{ background: "#fff", borderColor: "#1A3D4D", color: "#1A3D4D" }}>
+                  style={{ background: "#fff", borderColor: "#163B50", color: "#163B50" }}>
             <ChevronLeft size={14} strokeWidth={2.5} />
           </button>
           <button onClick={onNextDay}
                   className="btn-tactile w-8 h-8 rounded-full border-2 flex items-center justify-center shadow-md"
-                  style={{ background: "#fff", borderColor: "#1A3D4D", color: "#1A3D4D" }}>
+                  style={{ background: "#fff", borderColor: "#163B50", color: "#163B50" }}>
             <ChevronRight size={14} strokeWidth={2.5} />
           </button>
           <button onClick={async () => {
@@ -6353,7 +6353,7 @@ function ScreenshotView({ selectedDate, attendance, onExit, onPrevDay, onNextDay
               // 強制取得卡片實際寬度，固定 viewport 寬度避免 flex/grid 跑掉
               const cardW = cardRef.current.offsetWidth;
               const canvas = await window.html2canvas(cardRef.current, {
-                backgroundColor: "#FFFCF6",
+                backgroundColor: "#FFFFFF",
                 scale: 2,  // 高解析度
                 useCORS: true,
                 logging: false,
@@ -6414,7 +6414,7 @@ function ScreenshotView({ selectedDate, attendance, onExit, onPrevDay, onNextDay
                   disabled={sharing}
                   className="btn-tactile flex items-center gap-1 px-3 h-8 rounded-full border-2 text-xs font-medium shadow-md"
                   style={{
-                    background: "#1F5C3A", borderColor: "#1F5C3A", color: "#fff",
+                    background: "#1E7B4F", borderColor: "#1E7B4F", color: "#fff",
                     opacity: sharing ? 0.6 : 1,
                   }}>
             {sharing ? (
@@ -6431,7 +6431,7 @@ function ScreenshotView({ selectedDate, attendance, onExit, onPrevDay, onNextDay
           </button>
           <button onClick={onExit}
                   className="btn-tactile flex items-center gap-1 px-3 h-8 rounded-full border-2 text-xs font-medium shadow-md"
-                  style={{ background: "#1A3D4D", borderColor: "#1A3D4D", color: "#F2EDE2" }}>
+                  style={{ background: "#163B50", borderColor: "#163B50", color: "#F8F7F2" }}>
             <X size={12} strokeWidth={2.5} />
             結束
           </button>
@@ -6442,7 +6442,7 @@ function ScreenshotView({ selectedDate, attendance, onExit, onPrevDay, onNextDay
         <div className="fixed top-14 left-1/2 z-50 shadow-lg rounded-xl"
              style={{
                transform: "translateX(-50%)",
-               background: shareHint.startsWith("✓") ? "#1F5C3A" : "#B23A28",
+               background: shareHint.startsWith("✓") ? "#1E7B4F" : "#B83A3A",
                color: "#fff",
                minWidth: 260,
                maxWidth: "calc(100% - 32px)",
@@ -6478,19 +6478,19 @@ function ScreenshotView({ selectedDate, attendance, onExit, onPrevDay, onNextDay
       <div className="px-2 pb-4" style={{ marginTop: -32 }}>
         <div ref={cardRef} className="mx-auto rounded-xl border-2 overflow-hidden"
              style={{
-               background: "#FFFCF6", borderColor: "#1A3D4D",
+               background: "#FFFFFF", borderColor: "#163B50",
                maxWidth: 400,
-               boxShadow: "0 4px 20px rgba(20,18,16,0.08)",
+               boxShadow: "0 4px 20px rgba(22,59,80,0.08)",
              }}>
           {/* Compact header */}
-          <div style={{ background: "#1A3D4D", color: "#FFFCF6", padding: "8px 12px" }}>
+          <div style={{ background: "#163B50", color: "#FFFFFF", padding: "8px 12px" }}>
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <TeamBadge size={28} />
                 <div>
                   <div className="display-cn" style={{ fontSize: 16, fontWeight: 900, lineHeight: 1.4 }}>
                     {selectedDate.split("-").slice(1).join("/")}
-                    <span style={{ color: "#2DBFA8", marginLeft: 6, fontSize: 13, fontWeight: 700 }}>
+                    <span style={{ color: "#26BBA8", marginLeft: 6, fontSize: 13, fontWeight: 700 }}>
                       {dateInfo.dayLabel}
                     </span>
                   </div>
@@ -6507,38 +6507,38 @@ function ScreenshotView({ selectedDate, attendance, onExit, onPrevDay, onNextDay
 
           {/* Compact stats - one line */}
           <div style={{
-            background: "#F8F3E8", padding: "8px 12px",
-            borderBottom: "1px solid #DDD3BF",
+            background: "#F3F6F5", padding: "8px 12px",
+            borderBottom: "1px solid #DCE5E8",
             fontSize: 11, display: "flex", justifyContent: "space-around",
             flexWrap: "wrap", gap: 8, lineHeight: 1.6,
           }}>
             <div className="flex items-center gap-1 flex-wrap">
-              <Sun size={12} strokeWidth={2.5} style={{ color: "#2E2820" }} />
-              <span style={{ color: "#2E2820" }}>早</span>
+              <Sun size={12} strokeWidth={2.5} style={{ color: "#2B4A5C" }} />
+              <span style={{ color: "#2B4A5C" }}>早</span>
               {amStarted ? (
                 <>
-                  <span className="num" style={{ color: "#1F5C3A", fontWeight: 700 }}>{amS.on}</span>
-                  <span className="num" style={{ color: "#8B8275" }}>／{amS.sch}</span>
+                  <span className="num" style={{ color: "#1E7B4F", fontWeight: 700 }}>{amS.on}</span>
+                  <span className="num" style={{ color: "#526471" }}>／{amS.sch}</span>
                   {amS.bn > 0 && (
-                    <span className="num" style={{ color: "#2F4FA8", fontWeight: 700 }}>+補{amS.bn}</span>
+                    <span className="num" style={{ color: "#3267B1", fontWeight: 700 }}>+補{amS.bn}</span>
                   )}
                   {amS.no > 0 && (
-                    <span className="num" style={{ color: "#B23A28", fontWeight: 700 }}>缺{amS.no}</span>
+                    <span className="num" style={{ color: "#B83A3A", fontWeight: 700 }}>缺{amS.no}</span>
                   )}
                   {amS.late > 0 && (
                     <span className="num" style={{ color: "#E07B30", fontWeight: 700 }}>遲{amS.late}</span>
                   )}
                   {amS.pn > 0 && (
-                    <span className="num" style={{ color: "#B8860B", fontWeight: 700 }}>待{amS.pn}</span>
+                    <span className="num" style={{ color: "#A16207", fontWeight: 700 }}>待{amS.pn}</span>
                   )}
-                  <span style={{ color: "#1F5C3A", fontSize: 10, fontWeight: 600, marginLeft: 2 }}>
+                  <span style={{ color: "#1E7B4F", fontSize: 10, fontWeight: 600, marginLeft: 2 }}>
                     ＝實到{amS.on + amS.bn}
                   </span>
                 </>
               ) : (
                 <>
-                  <span className="num" style={{ color: "#8B8275" }}>表定{amS.sch}</span>
-                  <span style={{ color: "#8B8275", fontWeight: 600, marginLeft: 4 }}>· 尚未點名</span>
+                  <span className="num" style={{ color: "#526471" }}>表定{amS.sch}</span>
+                  <span style={{ color: "#526471", fontWeight: 600, marginLeft: 4 }}>· 尚未點名</span>
                 </>
               )}
               <span style={{
@@ -6547,32 +6547,32 @@ function ScreenshotView({ selectedDate, attendance, onExit, onPrevDay, onNextDay
               }}>📍{vLabel(amVenue, selectedDate, "am")}</span>
             </div>
             <div className="flex items-center gap-1 flex-wrap">
-              <Moon size={12} strokeWidth={2.5} style={{ color: "#2E2820" }} />
-              <span style={{ color: "#2E2820" }}>午</span>
+              <Moon size={12} strokeWidth={2.5} style={{ color: "#2B4A5C" }} />
+              <span style={{ color: "#2B4A5C" }}>午</span>
               {pmStarted ? (
                 <>
-                  <span className="num" style={{ color: "#1F5C3A", fontWeight: 700 }}>{pmS.on}</span>
-                  <span className="num" style={{ color: "#8B8275" }}>／{pmS.sch}</span>
+                  <span className="num" style={{ color: "#1E7B4F", fontWeight: 700 }}>{pmS.on}</span>
+                  <span className="num" style={{ color: "#526471" }}>／{pmS.sch}</span>
                   {pmS.bn > 0 && (
-                    <span className="num" style={{ color: "#2F4FA8", fontWeight: 700 }}>+補{pmS.bn}</span>
+                    <span className="num" style={{ color: "#3267B1", fontWeight: 700 }}>+補{pmS.bn}</span>
                   )}
                   {pmS.no > 0 && (
-                    <span className="num" style={{ color: "#B23A28", fontWeight: 700 }}>缺{pmS.no}</span>
+                    <span className="num" style={{ color: "#B83A3A", fontWeight: 700 }}>缺{pmS.no}</span>
                   )}
                   {pmS.late > 0 && (
                     <span className="num" style={{ color: "#E07B30", fontWeight: 700 }}>遲{pmS.late}</span>
                   )}
                   {pmS.pn > 0 && (
-                    <span className="num" style={{ color: "#B8860B", fontWeight: 700 }}>待{pmS.pn}</span>
+                    <span className="num" style={{ color: "#A16207", fontWeight: 700 }}>待{pmS.pn}</span>
                   )}
-                  <span style={{ color: "#1F5C3A", fontSize: 10, fontWeight: 600, marginLeft: 2 }}>
+                  <span style={{ color: "#1E7B4F", fontSize: 10, fontWeight: 600, marginLeft: 2 }}>
                     ＝實到{pmS.on + pmS.bn}
                   </span>
                 </>
               ) : (
                 <>
-                  <span className="num" style={{ color: "#8B8275" }}>表定{pmS.sch}</span>
-                  <span style={{ color: "#8B8275", fontWeight: 600, marginLeft: 4 }}>· 尚未點名</span>
+                  <span className="num" style={{ color: "#526471" }}>表定{pmS.sch}</span>
+                  <span style={{ color: "#526471", fontWeight: 600, marginLeft: 4 }}>· 尚未點名</span>
                 </>
               )}
               <span style={{
@@ -6596,14 +6596,14 @@ function ScreenshotView({ selectedDate, attendance, onExit, onPrevDay, onNextDay
             return (
               <div style={{
                 background: VENUES.yongyun.bg, padding: "4px 12px",
-                borderBottom: "1px solid #DDD3BF",
+                borderBottom: "1px solid #DCE5E8",
                 fontSize: 10, color: VENUES.yongyun.color, fontWeight: 700,
                 display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap",
               }}>
                 <span>💰</span>
                 <span>本日{Array.from(new Set([amVenue === "yongyun" && vLabel("yongyun", selectedDate, "am"), pmVenue === "yongyun" && vLabel("yongyun", selectedDate, "pm")].filter(Boolean))).join("／")}：</span>
                 {amVenue === "yongyun" && <span>早 {amPaid} 人</span>}
-                {amVenue === "yongyun" && pmVenue === "yongyun" && <span style={{ color: "#8B8275" }}>·</span>}
+                {amVenue === "yongyun" && pmVenue === "yongyun" && <span style={{ color: "#526471" }}>·</span>}
                 {pmVenue === "yongyun" && <span>午 {pmPaid} 人</span>}
                 {soloees.length > 0 && (
                   <span style={{ color: "#7C4DBC", marginLeft: 4 }}>
@@ -6621,7 +6621,7 @@ function ScreenshotView({ selectedDate, attendance, onExit, onPrevDay, onNextDay
           {dayNote && (
             <div style={{
               background: "#FFF7DC", padding: "5px 12px",
-              borderBottom: "1px solid #DDD3BF",
+              borderBottom: "1px solid #DCE5E8",
               fontSize: 10, color: "#5C4810", lineHeight: 1.4,
               display: "flex", gap: 4, alignItems: "flex-start",
             }}>
@@ -6634,9 +6634,9 @@ function ScreenshotView({ selectedDate, attendance, onExit, onPrevDay, onNextDay
           {/* Absent line if any */}
           {absentees.length > 0 && (
             <div style={{
-              background: "#F4DDD4", padding: "5px 12px",
-              borderBottom: "1px solid #DDD3BF",
-              fontSize: 10, color: "#B23A28", fontWeight: 600,
+              background: "#FDE8E8", padding: "5px 12px",
+              borderBottom: "1px solid #DCE5E8",
+              fontSize: 10, color: "#B83A3A", fontWeight: 600,
               lineHeight: 1.4,
             }}>
               <span style={{ letterSpacing: "0.1em", marginRight: 4 }}>缺席：</span>
@@ -6656,7 +6656,7 @@ function ScreenshotView({ selectedDate, attendance, onExit, onPrevDay, onNextDay
           {latees.length > 0 && (
             <div style={{
               background: "#FBE5D2", padding: "5px 12px",
-              borderBottom: "1px solid #DDD3BF",
+              borderBottom: "1px solid #DCE5E8",
               fontSize: 10, color: "#A85518", fontWeight: 600,
               lineHeight: 1.4,
             }}>
@@ -6684,7 +6684,7 @@ function ScreenshotView({ selectedDate, attendance, onExit, onPrevDay, onNextDay
           {soloees.length > 0 && (
             <div style={{
               background: "rgba(124, 77, 188, 0.15)", padding: "5px 12px",
-              borderBottom: "1px solid #DDD3BF",
+              borderBottom: "1px solid #DCE5E8",
               fontSize: 10, color: "#7C4DBC", fontWeight: 600,
               lineHeight: 1.4,
             }}>
@@ -6708,44 +6708,44 @@ function ScreenshotView({ selectedDate, attendance, onExit, onPrevDay, onNextDay
             if (!amStarted && !pmStarted) return null;
             return (
               <div style={{
-                background: "#F8F3E8", padding: "6px 12px",
-                borderBottom: "1px solid #DDD3BF",
+                background: "#F3F6F5", padding: "6px 12px",
+                borderBottom: "1px solid #DCE5E8",
                 fontSize: 10, fontWeight: 700,
                 display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap",
               }}>
-                <span style={{ color: "#2E2820", letterSpacing: "0.05em" }}>📋 點名進度</span>
+                <span style={{ color: "#2B4A5C", letterSpacing: "0.05em" }}>📋 點名進度</span>
                 {/* 早訓進度 */}
                 {amStarted && (
                   <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                    <span style={{ color: amDone ? "#1F5C3A" : "#5C4810" }}>
+                    <span style={{ color: amDone ? "#1E7B4F" : "#5C4810" }}>
                       {amDone ? "✓" : "⏳"} 早
                     </span>
-                    <span className="num" style={{ color: amDone ? "#1F5C3A" : "#5C4810" }}>
+                    <span className="num" style={{ color: amDone ? "#1E7B4F" : "#5C4810" }}>
                       {amPointed}/{amS.sch}
                     </span>
-                    {amDone && <span style={{ color: "#1F5C3A", fontWeight: 600 }}>已完成</span>}
+                    {amDone && <span style={{ color: "#1E7B4F", fontWeight: 600 }}>已完成</span>}
                   </span>
                 )}
                 {/* 午訓進度 */}
                 {pmStarted && (
                   <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                    <span style={{ color: pmDone ? "#1F5C3A" : "#5C4810" }}>
+                    <span style={{ color: pmDone ? "#1E7B4F" : "#5C4810" }}>
                       {pmDone ? "✓" : "⏳"} 午
                     </span>
-                    <span className="num" style={{ color: pmDone ? "#1F5C3A" : "#5C4810" }}>
+                    <span className="num" style={{ color: pmDone ? "#1E7B4F" : "#5C4810" }}>
                       {pmPointed}/{pmS.sch}
                     </span>
-                    {pmDone && <span style={{ color: "#1F5C3A", fontWeight: 600 }}>已完成</span>}
+                    {pmDone && <span style={{ color: "#1E7B4F", fontWeight: 600 }}>已完成</span>}
                   </span>
                 )}
                 {/* 整體完成 */}
                 {amDone && (pmDone || !pmStarted) && pmStarted === false && (
-                  <span style={{ color: "#1F5C3A", fontWeight: 700, marginLeft: "auto" }}>
+                  <span style={{ color: "#1E7B4F", fontWeight: 700, marginLeft: "auto" }}>
                     早訓已完成
                   </span>
                 )}
                 {amDone && pmDone && (
-                  <span style={{ color: "#1F5C3A", fontWeight: 700, marginLeft: "auto" }}>
+                  <span style={{ color: "#1E7B4F", fontWeight: 700, marginLeft: "auto" }}>
                     ✅ 兩場皆完成
                   </span>
                 )}
@@ -6793,22 +6793,22 @@ function ScreenshotView({ selectedDate, attendance, onExit, onPrevDay, onNextDay
 
           {/* state legend - VERY VISIBLE */}
           <div style={{
-            background: "#FFFCF6", padding: "7px 10px",
-            borderBottom: "1px solid #DDD3BF",
+            background: "#FFFFFF", padding: "7px 10px",
+            borderBottom: "1px solid #DCE5E8",
             display: "grid", gridTemplateColumns: "1fr 1fr",
             gap: "4px 10px", fontSize: 10,
           }}>
             <div className="flex items-center gap-1.5">
               <Tiny status="on_time" />
-              <span style={{ color: "#1F5C3A", fontWeight: 700 }}>有排+到</span>
+              <span style={{ color: "#1E7B4F", fontWeight: 700 }}>有排+到</span>
             </div>
             <div className="flex items-center gap-1.5">
               <Tiny status="no_show" />
-              <span style={{ color: "#B23A28", fontWeight: 700 }}>有排+缺</span>
+              <span style={{ color: "#B83A3A", fontWeight: 700 }}>有排+缺</span>
             </div>
             <div className="flex items-center gap-1.5">
               <Tiny status="bonus" />
-              <span style={{ color: "#2F4FA8", fontWeight: 700 }}>沒排+到（臨時出席）</span>
+              <span style={{ color: "#3267B1", fontWeight: 700 }}>沒排+到（臨時出席）</span>
             </div>
             <div className="flex items-center gap-1.5">
               <Tiny status="confirmed_excused" />
@@ -6830,7 +6830,7 @@ function ScreenshotView({ selectedDate, attendance, onExit, onPrevDay, onNextDay
 
           {/* Mini column header */}
           <div style={{
-            background: "#1A3D4D", color: "#F2EDE2",
+            background: "#163B50", color: "#F8F7F2",
             display: "grid", gridTemplateColumns: "1fr 1fr",
             fontSize: 9, letterSpacing: "0.1em", lineHeight: 1.5,
           }}>
@@ -6855,7 +6855,7 @@ function ScreenshotView({ selectedDate, attendance, onExit, onPrevDay, onNextDay
             <div>
               {col1.map(m => <Row key={m.seq} m={m} />)}
             </div>
-            <div style={{ borderLeft: "1px solid #DDD3BF" }}>
+            <div style={{ borderLeft: "1px solid #DCE5E8" }}>
               {col2.map(m => <Row key={m.seq} m={m} />)}
             </div>
           </div>
@@ -6864,7 +6864,7 @@ function ScreenshotView({ selectedDate, attendance, onExit, onPrevDay, onNextDay
           {notedRows.length > 0 && (
             <div style={{
               background: "#FFFBEF", padding: "6px 10px",
-              borderTop: "1px solid #EAE3D4",
+              borderTop: "1px solid #EDF1EF",
               fontSize: 10, color: "#5C4810", lineHeight: 1.5,
             }}>
               <div style={{ letterSpacing: "0.1em", fontWeight: 700, marginBottom: 3, fontSize: 9 }}>
@@ -6874,9 +6874,9 @@ function ScreenshotView({ selectedDate, attendance, onExit, onPrevDay, onNextDay
                 <div key={r.seq} style={{ display: "flex", gap: 4, marginBottom: 1 }}>
                   <span style={{ fontWeight: 700, flexShrink: 0 }}>{r.name}：</span>
                   <span style={{ flex: 1 }}>
-                    {r.amNote && <span><span style={{ color: "#8B8275" }}>(早) </span>{r.amNote}</span>}
-                    {r.amNote && r.pmNote && <span style={{ margin: "0 4px", color: "#8B8275" }}>·</span>}
-                    {r.pmNote && <span><span style={{ color: "#8B8275" }}>(午) </span>{r.pmNote}</span>}
+                    {r.amNote && <span><span style={{ color: "#526471" }}>(早) </span>{r.amNote}</span>}
+                    {r.amNote && r.pmNote && <span style={{ margin: "0 4px", color: "#526471" }}>·</span>}
+                    {r.pmNote && <span><span style={{ color: "#526471" }}>(午) </span>{r.pmNote}</span>}
                   </span>
                 </div>
               ))}
@@ -6885,25 +6885,25 @@ function ScreenshotView({ selectedDate, attendance, onExit, onPrevDay, onNextDay
 
           {/* Compact footer - only grade legend + pending hint */}
           <div style={{
-            background: "#F8F3E8", padding: "5px 10px",
-            borderTop: "2px solid #141210",
-            fontSize: 9, color: "#2E2820",
+            background: "#F3F6F5", padding: "5px 10px",
+            borderTop: "2px solid #163B50",
+            fontSize: 9, color: "#2B4A5C",
             display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "space-between", alignItems: "center",
           }}>
             <span className="flex items-center gap-1">
               <Tiny status="pending" />
               <span style={{ color: "#5C4810", fontWeight: 600 }}>= 待點名</span>
             </span>
-            <span style={{ color: "#8B8275", letterSpacing: "0.05em" }}>
-              <span style={{ display: "inline-block", width: 6, height: 6, background: "#D9543C", marginRight: 2, verticalAlign: "middle", borderRadius: 1 }} />9
-              <span style={{ display: "inline-block", width: 6, height: 6, background: "#B8860B", marginLeft: 4, marginRight: 2, verticalAlign: "middle", borderRadius: 1 }} />8
-              <span style={{ display: "inline-block", width: 6, height: 6, background: "#1F5C3A", marginLeft: 4, marginRight: 2, verticalAlign: "middle", borderRadius: 1 }} />7年級
+            <span style={{ color: "#526471", letterSpacing: "0.05em" }}>
+              <span style={{ display: "inline-block", width: 6, height: 6, background: "#D64B4B", marginRight: 2, verticalAlign: "middle", borderRadius: 1 }} />9
+              <span style={{ display: "inline-block", width: 6, height: 6, background: "#A16207", marginLeft: 4, marginRight: 2, verticalAlign: "middle", borderRadius: 1 }} />8
+              <span style={{ display: "inline-block", width: 6, height: 6, background: "#1E7B4F", marginLeft: 4, marginRight: 2, verticalAlign: "middle", borderRadius: 1 }} />7年級
             </span>
           </div>
         </div>
 
         {/* Hint */}
-        <div className="text-center mt-3" style={{ fontSize: 10, color: "#8B8275" }}>
+        <div className="text-center mt-3" style={{ fontSize: 10, color: "#526471" }}>
           <Camera size={10} className="inline mr-1" style={{ verticalAlign: "-1px" }} />
           截圖此卡片，傳給老師或群組
         </div>
@@ -7682,7 +7682,7 @@ function LoadingSpinner() {
 function SyncStatusBadge({ status, lastSaveTime }) {
   const cfg = {
     connecting: { Ic: RefreshCw, txt: "連線中…", color: "var(--mute)", spin: true },
-    synced:     { Ic: Cloud,     txt: lastSaveTime ? `已同步` : "已連線", color: "var(--accent)", spin: false },
+    synced:     { Ic: Cloud,     txt: lastSaveTime ? `已同步` : "已連線", color: "var(--accent-text)", spin: false },
     saving:     { Ic: RefreshCw, txt: "儲存中…", color: "var(--amber)", spin: true },
     error:      { Ic: CloudOff,  txt: "同步失敗",  color: "var(--red)", spin: false },
   };
@@ -8042,7 +8042,7 @@ function ManagementView({ user, config, setConfig, isOwner, isAdmin, noAdminsYet
             </button>
             <button onClick={() => setAdding(true)}
                     className="btn-tactile flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg border-2 font-medium text-sm"
-                    style={{ borderColor: "var(--accent)", background: "var(--accent)", color: "#fff" }}>
+                    style={{ borderColor: "var(--accent-2)", background: "var(--accent-2)", color: "#fff" }}>
               <Plus size={16} strokeWidth={2.5} />
               新增隊員
             </button>
@@ -8985,7 +8985,7 @@ function ManagementRow({ m, onEditInfo, onEditSch, onDelete }) {
                 </span>
               );
             })}
-            <span className="num" style={{ color: "var(--accent)", fontWeight: 600 }}>
+            <span className="num" style={{ color: "var(--accent-text)", fontWeight: 600 }}>
               · {sessionCount}場/週
             </span>
           </div>
@@ -9356,8 +9356,8 @@ function ImportScheduleModal({ roster, onApply, onCancel }) {
         <button onClick={() => onApply(toApply)} disabled={toApply.length === 0}
                 className="btn-tactile flex-1 py-2 rounded-md border-2 font-medium"
                 style={{
-                  borderColor: toApply.length > 0 ? "var(--accent)" : "var(--line)",
-                  background: toApply.length > 0 ? "var(--accent)" : "var(--line)",
+                  borderColor: toApply.length > 0 ? "var(--accent-2)" : "var(--line)",
+                  background: toApply.length > 0 ? "var(--accent-2)" : "var(--line)",
                   color: toApply.length > 0 ? "#fff" : "var(--mute)",
                 }}>
           確認套用（{toApply.length} 人）
@@ -9508,7 +9508,7 @@ function ConfirmDeleteModal({ person, onConfirm, onCancel }) {
 function ModalShell({ children, onClose, wide }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center px-4 py-6"
-         style={{ background: "rgba(20,18,16,0.55)" }}
+         style={{ background: "rgba(22,59,80,0.55)" }}
          onClick={onClose}>
       <div className={`rounded-2xl p-5 sm:p-6 ${wide ? "max-w-3xl" : "max-w-md"} w-full max-h-[90vh] overflow-y-auto`}
            style={{ background: "var(--panel)", border: "2px solid var(--accent-2)" }}
@@ -10895,7 +10895,7 @@ function SwimmerDetail({ name, swimStats }) {
       {/* PB 區塊 */}
       <div>
         <div className="display-cn text-base mb-2 flex items-center gap-2" style={{ color: "var(--ink)" }}>
-          <Trophy size={16} strokeWidth={2.5} style={{ color: "var(--accent)" }} />
+          <Trophy size={16} strokeWidth={2.5} style={{ color: "var(--accent-text)" }} />
           <span>個人最佳 PB · {pbEvents.length} 項</span>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -11115,7 +11115,7 @@ function ChartSVG({ dataPoints, trend }) {
             <span className="text-xs font-bold px-2 py-0.5 rounded"
                   style={{
                     background: trend.improved ? "var(--green-bg)" : "#FBE5DA",
-                    color: trend.improved ? "var(--green)" : "#B23A28",
+                    color: trend.improved ? "var(--green)" : "#B83A3A",
                   }}>
               {trend.improved ? "▼" : "▲"} {Math.abs(trend.diff).toFixed(2)}s ({trend.pct}%)
               {trend.improved ? " 進步" : " 退步"}
@@ -11147,7 +11147,7 @@ function ChartSVG({ dataPoints, trend }) {
 
         {/* Y 軸標示「快 ↑」「慢 ↓」 - 放在圖外左側上方 */}
         <text x={padL} y={padT - 14} fontSize={10} fill="var(--green)" fontWeight="bold">↑ 快 (秒數少)</text>
-        <text x={W - padR} y={padT - 14} fontSize={10} fill="#B23A28" fontWeight="bold" textAnchor="end">↓ 慢 (秒數多)</text>
+        <text x={W - padR} y={padT - 14} fontSize={10} fill="#B83A3A" fontWeight="bold" textAnchor="end">↓ 慢 (秒數多)</text>
 
         {/* 漸層填色 */}
         <path d={fillPath} fill="url(#chartGradient)" />
@@ -12958,7 +12958,7 @@ function CalendarEditorView({ attendance, setAttendance, logAction, isOwner, isA
                 style={{
                   borderColor: "var(--accent)",
                   background: "var(--accent-bg)",
-                  color: "var(--accent)",
+                  color: "var(--accent-text)",
                 }}>
           <RotateCcw size={13} strokeWidth={2.5} />
           回今天
@@ -13112,7 +13112,7 @@ function CalendarEditorView({ attendance, setAttendance, logAction, isOwner, isA
       {/* 編輯對話框 */}
       {editingDate && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4"
-             style={{ background: "rgba(20, 18, 16, 0.6)" }}
+             style={{ background: "rgba(22, 59, 80, 0.6)" }}
              onClick={(e) => { if (e.target === e.currentTarget) closeEdit(); }}>
           <div className="rounded-2xl border-2 p-4 sm:p-5 max-w-md w-full max-h-[90vh] overflow-y-auto"
                style={{ background: "var(--panel)", borderColor: "var(--ink)" }}>
