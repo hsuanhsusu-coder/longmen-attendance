@@ -1150,8 +1150,8 @@ export default function App() {
       </div>
     );
   }
-  if (!user) return <LoginScreen />;
-  return <AttendanceApp user={user} />;
+  if (!user) return (<><XmasLayer withCard={false} /><LoginScreen /></>);
+  return (<><XmasLayer withCard={true} /><AttendanceApp user={user} /></>);
 }
 
 function AttendanceApp({ user }) {
@@ -6912,9 +6912,214 @@ function ScreenshotView({ selectedDate, attendance, onExit, onPrevDay, onNextDay
   );
 }
 
+// ============ 聖誕小彩蛋（只在 12 月出現；純視覺層，不影響任何功能） ============
+const isXmasSeason = () => tpeDateStr().slice(5, 7) === "12";
+const xmasLS = {
+  get: (k) => { try { return window.localStorage.getItem(k); } catch (e) { return null; } },
+  set: (k, v) => { try { window.localStorage.setItem(k, v); } catch (e) {} },
+};
+
+// Jingle Bells（公有領域）副歌，用瀏覽器內建音源合成，不需任何音檔
+let _xmasAudio = null;
+const stopJingle = () => {
+  if (_xmasAudio) { try { _xmasAudio.close(); } catch (e) {} _xmasAudio = null; }
+};
+const playJingle = () => {
+  try {
+    stopJingle();
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return 0;
+    const ctx = new AC();
+    _xmasAudio = ctx;
+    if (ctx.resume) ctx.resume();
+    const F = { C4: 261.63, D4: 293.66, E4: 329.63, F4: 349.23, G4: 392.0 };
+    const seq = [
+      ["E4",1],["E4",1],["E4",2], ["E4",1],["E4",1],["E4",2],
+      ["E4",1],["G4",1],["C4",1.5],["D4",0.5], ["E4",4],
+      ["F4",1],["F4",1],["F4",1.5],["F4",0.5], ["F4",1],["E4",1],["E4",1],["E4",0.5],["E4",0.5],
+      ["G4",1],["G4",1],["F4",1],["D4",1], ["C4",4],
+    ];
+    const beat = 0.34;
+    const master = ctx.createGain(); master.gain.value = 0.16; master.connect(ctx.destination);
+    let t = ctx.currentTime + 0.05;
+    seq.forEach(([n, b]) => {
+      const dur = b * beat;
+      [[1, 1], [2, 0.25]].forEach(([mul, vol]) => {
+        const o = ctx.createOscillator(); const g = ctx.createGain();
+        o.type = mul === 1 ? "triangle" : "sine"; o.frequency.value = F[n] * mul;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(vol, t + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur * 0.95);
+        o.connect(g); g.connect(master); o.start(t); o.stop(t + dur);
+      });
+      t += dur;
+    });
+    const total = t - ctx.currentTime;
+    setTimeout(() => { if (_xmasAudio === ctx) stopJingle(); }, total * 1000 + 300);
+    return total;
+  } catch (e) { return 0; }
+};
+
+function XmasHat({ size }) {
+  const w = size * 0.62;
+  return (
+    <svg viewBox="0 0 100 72" width={w} height={w * 0.72} aria-hidden="true"
+         style={{ position: "absolute", left: size * 0.2, top: -size * 0.33, pointerEvents: "none",
+                  transform: "rotate(12deg)", transformOrigin: "50% 100%", overflow: "visible" }}>
+      <path d="M 8 62 C 14 30, 36 8, 68 8 C 82 16, 88 38, 92 62 Z" fill="#D64B4B" stroke="#A83232" strokeWidth="2" strokeLinejoin="round" />
+      <circle cx="70" cy="8" r="9" fill="#FFFFFF" stroke="#D9DEE2" strokeWidth="1.5" />
+      <rect x="2" y="56" width="96" height="14" rx="7" fill="#FFFFFF" stroke="#D9DEE2" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
+function XmasLayer({ withCard }) {
+  if (!isXmasSeason()) return null;
+  return <XmasInner withCard={withCard} />;
+}
+
+function XmasInner({ withCard }) {
+  const [snowOff, setSnowOff] = useState(() => xmasLS.get("longmen_snow_off") === "1");
+  const [toast, setToast] = useState(false);
+  const [card, setCard] = useState(null);
+  const cvRef = useRef(null);
+  const burstRef = useRef(0);
+  const toastTimer = useRef(null);
+  const reduced = useMemo(() => {
+    try { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { return false; }
+  }, []);
+
+  // 雪花
+  useEffect(() => {
+    if (snowOff || reduced) return;
+    const cv = cvRef.current; if (!cv) return;
+    const ctx = cv.getContext("2d"); if (!ctx) return;
+    let W = 0, H = 0, raf = 0, last = performance.now();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const resize = () => {
+      W = window.innerWidth; H = window.innerHeight;
+      cv.width = W * dpr; cv.height = H * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    resize();
+    window.addEventListener("resize", resize);
+    const colors = ["rgba(38,187,168,0.60)", "rgba(80,150,200,0.55)", "rgba(22,59,80,0.28)"];
+    const mk = (temp) => ({
+      x: Math.random() * W, y: temp ? -Math.random() * H * 0.7 : Math.random() * H,
+      r: 1.6 + Math.random() * 3.2, vy: (temp ? 70 : 28) + Math.random() * 38,
+      ph: Math.random() * 6.28, col: colors[(Math.random() * colors.length) | 0],
+      glyph: Math.random() < 0.45, temp,
+    });
+    const base = W < 520 ? 20 : 30;
+    let flakes = Array.from({ length: base }, () => mk(false));
+    let burstSeen = 0;
+    const tick = (now) => {
+      const dt = Math.min(0.05, (now - last) / 1000); last = now;
+      if (burstRef.current && burstRef.current !== burstSeen) {
+        burstSeen = burstRef.current;
+        for (let i = 0; i < 90; i++) flakes.push(mk(true));
+      }
+      ctx.clearRect(0, 0, W, H);
+      flakes = flakes.filter((f) => {
+        f.y += f.vy * dt; f.ph += dt * 1.4; f.x += Math.sin(f.ph) * 0.35;
+        if (f.y > H + 12) { if (f.temp) return false; f.y = -10; f.x = Math.random() * W; }
+        ctx.fillStyle = f.col;
+        if (f.glyph && f.r > 2.4) { ctx.font = `${Math.round(f.r * 4.2)}px sans-serif`; ctx.fillText("❄", f.x, f.y); }
+        else { ctx.beginPath(); ctx.arc(f.x, f.y, f.r * 0.8, 0, 6.283); ctx.fill(); }
+        return true;
+      });
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => { cancelAnimationFrame(raf); window.removeEventListener("resize", resize); };
+  }, [snowOff, reduced]);
+
+  // 連點 Logo 5 下的彩蛋
+  useEffect(() => {
+    const onEgg = () => {
+      burstRef.current = Date.now();
+      setToast(true);
+      playJingle();
+      clearTimeout(toastTimer.current);
+      toastTimer.current = setTimeout(() => setToast(false), 7000);
+    };
+    window.addEventListener("longmen-xmas-egg", onEgg);
+    return () => { window.removeEventListener("longmen-xmas-egg", onEgg); clearTimeout(toastTimer.current); stopJingle(); };
+  }, []);
+
+  // 祝福小卡：12/24～12/31，每人每天只跳一次
+  useEffect(() => {
+    if (!withCard) return;
+    const ds = tpeDateStr(); const md = ds.slice(5);
+    if (md < "12-24" || md > "12-31") return;
+    const key = "longmen_xmas_card_" + ds;
+    if (xmasLS.get(key)) return;
+    const t = setTimeout(() => { setCard(md <= "12-25" ? "xmas" : "year"); xmasLS.set(key, "1"); }, 1200);
+    return () => clearTimeout(t);
+  }, [withCard]);
+
+  const toggleSnow = () => { const v = !snowOff; setSnowOff(v); xmasLS.set("longmen_snow_off", v ? "1" : "0"); };
+  const ink = "#163B50";
+  return (
+    <>
+      {!snowOff && !reduced && (
+        <canvas ref={cvRef} aria-hidden="true"
+                style={{ position: "fixed", inset: 0, width: "100%", height: "100%", pointerEvents: "none", zIndex: 35 }} />
+      )}
+      <button onClick={toggleSnow} aria-label={snowOff ? "開啟雪花" : "關閉雪花"} title={snowOff ? "開啟雪花" : "關閉雪花"}
+              style={{ position: "fixed", left: 10, bottom: 10, width: 34, height: 34, borderRadius: 999, zIndex: 45,
+                       background: "rgba(255,255,255,0.92)", border: `1.5px solid ${ink}`, color: snowOff ? "#8A9AA4" : "#0F766E",
+                       fontSize: 16, lineHeight: 1, opacity: 0.8, cursor: "pointer" }}>
+        {snowOff ? "✕" : "❄"}
+      </button>
+      {toast && (
+        <div role="status" onClick={() => { stopJingle(); setToast(false); }}
+             style={{ position: "fixed", top: 12, left: "50%", transform: "translateX(-50%)", zIndex: 70,
+                      background: ink, color: "#fff", padding: "10px 18px", borderRadius: 14, cursor: "pointer",
+                      boxShadow: "0 6px 24px rgba(22,59,80,0.35)", fontSize: 15, fontWeight: 700, whiteSpace: "nowrap" }}>
+          🎄 龍門泳隊 聖誕快樂！
+          <div style={{ fontSize: 11, fontWeight: 400, opacity: 0.75, textAlign: "center", marginTop: 2 }}>點一下可停止音樂</div>
+        </div>
+      )}
+      {card && (
+        <div onClick={() => setCard(null)}
+             style={{ position: "fixed", inset: 0, zIndex: 80, background: "rgba(22,59,80,0.55)",
+                      display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+          <div onClick={(e) => e.stopPropagation()}
+               style={{ background: "#FFFFFF", border: `2px solid ${ink}`, borderRadius: 18, maxWidth: 340, width: "100%",
+                        padding: "24px 22px 20px", textAlign: "center", color: ink, boxShadow: "0 12px 40px rgba(22,59,80,0.35)" }}>
+            <div style={{ fontSize: 44, lineHeight: 1.1 }}>{card === "xmas" ? "🎄" : "🎆"}</div>
+            <div style={{ fontSize: 22, fontWeight: 900, marginTop: 8, letterSpacing: "0.04em" }}>
+              {card === "xmas" ? "聖誕快樂！" : "新年快樂！"}
+            </div>
+            <div style={{ fontSize: 14, lineHeight: 1.8, marginTop: 10, color: "#2B4A5C" }}>
+              {card === "xmas"
+                ? "謝謝每一位隊員、家長和教練，這一年一起在水裡努力，辛苦了。祝大家平安、健康、游得開心。"
+                : "謝謝大家這一年的努力與陪伴，新的一年繼續一起游。祝大家新年快樂、平安順利。"}
+            </div>
+            <div style={{ fontSize: 12, marginTop: 10, color: "#526471", letterSpacing: "0.12em" }}>— 龍門泳隊 —</div>
+            <button onClick={() => setCard(null)}
+                    style={{ marginTop: 16, padding: "9px 26px", borderRadius: 12, background: ink, color: "#fff",
+                             fontWeight: 700, fontSize: 14, cursor: "pointer", border: "none" }}>
+              收到 🎁
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 // ============ TEAM BADGE (LONGMEN SWIMMING) ============
 function TeamBadge({ size = 64 }) {
-  return (
+  const xmas = isXmasSeason() && size >= 40;
+  const tapRef = useRef({ n: 0, t: 0 });
+  const onTap = () => {
+    const now = Date.now(); const r = tapRef.current;
+    r.n = now - r.t > 1500 ? 1 : r.n + 1; r.t = now;
+    if (r.n >= 5) { r.n = 0; window.dispatchEvent(new CustomEvent("longmen-xmas-egg")); }
+  };
+  const svg = (
     <svg viewBox="0 0 100 100" width={size} height={size} xmlns="http://www.w3.org/2000/svg"
          style={{ display: "block" }}>
       {/* Outer dark ring */}
@@ -6947,6 +7152,13 @@ function TeamBadge({ size = 64 }) {
         SWIMMING
       </text>
     </svg>
+  );
+  if (!xmas) return svg;
+  return (
+    <span onClick={onTap} style={{ position: "relative", display: "inline-block", lineHeight: 0, cursor: "pointer", WebkitTapHighlightColor: "transparent" }}>
+      {svg}
+      <XmasHat size={size} />
+    </span>
   );
 }
 
